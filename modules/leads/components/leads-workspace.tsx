@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -745,14 +747,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   function exportSelectedEnquiries(ids: string[]) {
     const rows = scopedEnquiries.filter(enquiry => ids.includes(enquiry.id));
     const headers = ["Enquiry ID", "Category", "Full Name", "Mobile Number", "Email Address", "City", "State", "Interested Brand / Position", "Status", "Assigned Employee", "Lead Source", "Created On"];
-    const csv = [headers, ...rows.map(enquiry => [enquiry.id, enquiry.category, enquiry.name, enquiry.mobile, enquiry.email, enquiry.city, enquiry.state, enquiry.brand, enquiry.status, enquiry.owner, enquiry.originalSource, enquiry.received])]
-      .map(row => row.map(value => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `ifranchise-leads-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadXlsx(`ifranchise-leads-${new Date().toISOString().slice(0, 10)}.xlsx`, "Leads", [headers, ...rows.map(enquiry => [enquiry.id, enquiry.category, enquiry.name, enquiry.mobile, enquiry.email, enquiry.city, enquiry.state, enquiry.brand, enquiry.status, enquiry.owner, enquiry.originalSource, enquiry.received])]);
   }
   function saveEnquiry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1057,7 +1052,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                 <span className="text-body-2-medium">{selectedIds.length} selected</span>
                 <Button size="small" variant="secondary" onClick={() => { setStatusChoice(""); setStatusIds(selectedIds); }}>Update status</Button>
                 <Button size="small" variant="secondary" onClick={() => { setAssignOwner(owners[0]); setAssignIds(selectedIds); }}>Assign</Button>
-                <Button size="small" variant="secondary" onClick={() => exportSelectedEnquiries(selectedIds)}>Export selected</Button>
+                <Button size="small" variant="secondary" onClick={() => exportSelectedEnquiries(selectedIds)}>Export .xlsx</Button>
                 {role.canDelete && <Button size="small" variant="secondary" onClick={() => setPendingDelete({ name: `${selectedIds.length} enquiries`, run: () => { setEnquiries(list => list.filter(item => !selectedIds.includes(item.id))); setActivities(list => list.filter(item => !selectedIds.includes(item.enquiryId))); setSelected(new Set()); } })}>Delete</Button>}
                 <Button size="small" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
               </div>

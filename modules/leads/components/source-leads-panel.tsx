@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
+
 import { useMemo, useState, type ReactNode } from "react";
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCheckboxCircleLine, RiDownload2Line, RiTimeLine, RiUser3Line } from "@remixicon/react";
 import { Avatar } from "@/components/base/avatar/avatar";
@@ -35,14 +37,7 @@ function fromPhrase(name: string) {
 function exportLeads(name: string, rows: SourceLead[]) {
   const header = ["Lead", "ID", "Phone", "Email", "Investment", "Owner", "Status", "Last activity", "Note"];
   const lines = rows.map(row => [row.name, row.code, row.phone, row.email, row.investment, row.owner, row.status, row.when, row.note]);
-  const csv = [header, ...lines].map(line => line.map(cell => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${name.toLowerCase().replace(/\s+/g, "-")}-leads.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadXlsx(`${name.toLowerCase().replace(/\s+/g, "-")}-leads.xlsx`, "Leads", [header, ...lines]);
 }
 
 export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpenLead }: { name: string; rows: SourceLead[]; categories: readonly Category[]; mark: ReactNode; onClose: () => void; onOpenLead: (row: SourceLead) => void }) {

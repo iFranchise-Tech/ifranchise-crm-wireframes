@@ -18,6 +18,7 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { Dropdown, DropdownDivider, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
 import { useMeetingProfile } from "@/modules/meetings/store";
 import { canViewRecord } from "@/modules/meetings/records";
 import { meetingProfiles } from "@/modules/meetings/records";
@@ -147,11 +148,9 @@ export function NotificationsWorkspace() {
     setSelectedExecution(current => current?.id === item.id ? { ...current, status: "Retry scheduled", attempts: current.attempts + 1 } : current);
     setMessage("Retry queued in the preview. No external request was sent.");
   }
-  function exportCsv() {
-    const rows = [["Execution ID", "Rule", "Event", "Record", "Recipient", "Channel", "Status", "Time", "Attempts"], ...state.executions.map(row => [row.id, state.rules.find(rule => rule.id === row.ruleId)?.name ?? row.ruleId, row.event, row.eventId, row.recipient, row.channel, row.status, displayDate(row.at), String(row.attempts)])];
-    const csv = rows.map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = "ifranchise-notification-execution-report.csv"; link.click(); URL.revokeObjectURL(url);
+  function exportReport() {
+    const rows = [["Execution ID", "Rule", "Event", "Record", "Recipient", "Channel", "Status", "Time", "Attempts"], ...state.executions.map(row => [row.id, state.rules.find(rule => rule.id === row.ruleId)?.name ?? row.ruleId, row.event, row.eventId, row.recipient, row.channel, row.status, displayDate(row.at), row.attempts])];
+    downloadXlsx("ifranchise-notification-execution-report.xlsx", "Notification report", rows);
     setMessage("Execution report exported.");
   }
   function saveRule(draft: AutomationRule) {
@@ -232,7 +231,7 @@ export function NotificationsWorkspace() {
 
   return <ReviewShell moduleName="Notifications & Automation" icon="bell" subtitle="Events, alerts & delivery" sidebarAccount={<div className="h-2" aria-hidden="true" />} overviewHref="/library/modules/notifications" title={section} navigation={navigation} controls={<div className="flex items-center gap-2"><span className="hidden text-caption-1-regular text-text-tertiary sm:inline">Review profile</span><span className="max-w-48 truncate rounded-full border border-border-button-default px-3 py-2 text-caption-1-medium text-text-secondary" title={`${profile.name} · ${profile.title}`}>{profile.title}</span></div>} className="notification-shell">
     <div className="relative min-h-0 overflow-hidden"><main onScroll={pageFade.onScroll} className="flex h-full min-h-0 flex-col overflow-y-auto px-5 py-5 sm:px-8 sm:py-7"><div className="mx-auto flex min-h-full w-full max-w-[1480px] flex-1 flex-col gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><h1 className="text-title-2-medium text-text-primary">{section === "Overview" ? "Notifications & Automation" : section}</h1><p className={`mt-1 max-w-3xl text-body-2-regular ${muted}`}>{sectionDescription(section)}</p></div><div className="flex shrink-0 flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1.5 text-caption-1-regular text-text-tertiary"><span className="size-1.5 rounded-full bg-notification-information-foreground" />Preview</span>{section === "Notifications" && <Button variant="secondary" size="small" leadingIcon={RiCheckDoubleLine} disabled={unread === 0} onClick={markAllRead}>Mark all read</Button>}{section === "Automation Rules" && <Button size="small" leadingIcon={RiAddLine} disabled={!canManageRules} onClick={() => { setEditingRule(null); setRuleModal(true); }}>Create rule</Button>}{section === "Templates" && <Button size="small" leadingIcon={RiAddLine} disabled={!canManageTemplates} onClick={createTemplate}>Add template</Button>}{section === "Reports" && <Button variant="secondary" size="small" leadingIcon={RiFileList3Line} disabled={!canExport} onClick={exportCsv}>Export report</Button>}</div></header>
+      <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><h1 className="text-title-2-medium text-text-primary">{section === "Overview" ? "Notifications & Automation" : section}</h1><p className={`mt-1 max-w-3xl text-body-2-regular ${muted}`}>{sectionDescription(section)}</p></div><div className="flex shrink-0 flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1.5 rounded-full bg-background-secondary-default px-2.5 py-1.5 text-caption-1-regular text-text-tertiary"><span className="size-1.5 rounded-full bg-notification-information-foreground" />Preview</span>{section === "Notifications" && <Button variant="secondary" size="small" leadingIcon={RiCheckDoubleLine} disabled={unread === 0} onClick={markAllRead}>Mark all read</Button>}{section === "Automation Rules" && <Button size="small" leadingIcon={RiAddLine} disabled={!canManageRules} onClick={() => { setEditingRule(null); setRuleModal(true); }}>Create rule</Button>}{section === "Templates" && <Button size="small" leadingIcon={RiAddLine} disabled={!canManageTemplates} onClick={createTemplate}>Add template</Button>}{section === "Reports" && <Button variant="secondary" size="small" leadingIcon={RiFileList3Line} disabled={!canExport} onClick={exportReport}>Export .xlsx</Button>}</div></header>
       {!ready && <p className="text-caption-1-regular text-text-tertiary">Loading saved settings…</p>}
       {loadError && <p role="status" className="text-caption-1-regular text-text-secondary">{loadError}</p>}
 

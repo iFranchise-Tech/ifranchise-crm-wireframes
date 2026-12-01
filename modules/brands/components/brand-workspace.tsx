@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from "react";
@@ -1070,29 +1072,24 @@ function Reports({ range, onRange, opportunities: rows, meetings, invoices: bill
   const dealRows = rows.filter(item => item.dealValue != null);
 
   function downloadReport() {
-    const content = [
+    const exportRows = [
       ["Metric", "Value"],
-      ["Brand opportunities", String(rows.length)],
-      ["Upcoming meetings", String(upcoming)],
-      ["Completed meetings", String(completed)],
-      ["Deal value", String(dealValue)],
-      ["Total invoiced", String(summary.total)],
-      ["Paid", String(summary.paid)],
-      ["Pending", String(summary.pending)],
-    ].map(row => row.join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([content], { type: "text/csv" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "brand-report.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+      ["Brand opportunities", rows.length],
+      ["Upcoming meetings", upcoming],
+      ["Completed meetings", completed],
+      ["Deal value", dealValue],
+      ["Total invoiced", summary.total],
+      ["Paid", summary.paid],
+      ["Pending", summary.pending],
+    ];
+    downloadXlsx("brand-report.xlsx", "Brand report", exportRows);
   }
 
   return (
     <div className="bp-reports">
       <header className="bp-report-heading">
         <div><h2>Reports</h2><p>Performance and business insights for this brand.</p></div>
-        <div className="bp-report-actions"><BoardSelect aria-label="Report range" selectedKey={range} onSelectionChange={key => onRange(String(key))} className="bp-report-range-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["Last 7 Days", "Last 30 Days", "This quarter"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect><button className="bp-report-download" onClick={downloadReport}><RiDownloadLine />Download Report</button></div>
+        <div className="bp-report-actions"><BoardSelect aria-label="Report range" selectedKey={range} onSelectionChange={key => onRange(String(key))} className="bp-report-range-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["Last 7 Days", "Last 30 Days", "This quarter"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect><button className="bp-report-download" onClick={downloadReport}><RiDownloadLine />Download .xlsx</button></div>
       </header>
       <nav className="bp-report-tabs" aria-label="Report sections">
         {["Overview", "Opportunities", "Meetings", "Deals", "Invoices"].map(item => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
