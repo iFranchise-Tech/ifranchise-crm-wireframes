@@ -3,7 +3,7 @@ export type BreakKind = "First-half break" | "Lunch" | "Second-half break";
 export type ActivitySource = "Manual" | "System event" | "CRM record" | "Sample preview";
 
 export type StatusEvent = { id: string; employeeId: string; status: ProductivityStatus; at: string; source: ActivitySource; note?: string };
-export type BreakSession = { id: string; employeeId: string; kind: BreakKind; startAt: string; expectedEndAt: string; endAt?: string; allowedMinutes: number; status: "In Progress" | "Completed" | "Overrun"; previousStatus: ProductivityStatus; overrunMinutes?: number };
+export type BreakSession = { id: string; employeeId: string; kind: BreakKind; startAt: string; expectedEndAt: string; endAt?: string; pausedAt?: string; pausedDurationMs?: number; allowedMinutes: number; status: "In Progress" | "Paused" | "Completed" | "Overrun"; previousStatus: ProductivityStatus; overrunMinutes?: number };
 export type Schedule = { employeeId: string; startTime: string; endTime: string; workingDays: number[]; effectiveFrom: string; location: string; timezone: string; source: "Policy" | "Employee override" };
 export type ActivityEvent = { id: string; employeeId: string; at: string; kind: string; title: string; detail: string; source: ActivitySource; recordId?: string };
 export type ProductivityException = { id: string; employeeId: string; date: string; type: string; scheduled: string; actual: string; status: "Open" | "Reviewed" | "Clarification requested"; remarks: string; history: { at: string; actor: string; action: string; note: string }[] };

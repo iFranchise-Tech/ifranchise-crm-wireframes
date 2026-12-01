@@ -18,6 +18,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { TableSelectionCheckbox } from "@/components/base/table/table-selection-checkbox";
 import { cx } from "@/utils/cx";
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
 import "./administration.css";
 
 type Key = "Overview" | "Users & Accounts" | "Roles & Permissions" | "Departments & Hierarchy" | "Brand Administration" | "Franchise Models & Pricing" | "System Configuration" | "Integrations" | "Infrastructure & Database" | "Security & Devices" | "Backup & Recovery" | "Versions & Deployments" | "Audit Logs";
@@ -255,16 +256,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
     if (!dataSection || selected.length === 0) return;
     const records = rows[dataSection].filter(row => selected.includes(row.id));
     const columns = [...new Set(records.flatMap(row => Object.keys(row)))];
-    const escapeCsv = (value: string) => `"${value.replaceAll('"', '""')}"`;
-    const csv = [columns, ...records.map(row => columns.map(column => row[column] || ""))]
-      .map(values => values.map(escapeCsv).join(","))
-      .join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${section.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}-selected.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadXlsx(`${section.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}-selected.xlsx`, "Selected records", [columns, ...records.map(row => columns.map(column => row[column] ?? ""))]);
     setNotice(`Exported ${records.length} selected ${records.length === 1 ? "record" : "records"}.`);
   };
   const removeSelectedIntegrations = () => {
@@ -337,7 +329,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
         </div>
         {selected.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-separator-border bg-background-secondary-default px-4 py-3" role="region" aria-label="Selected record actions">
           <span className="mr-auto text-body-2-medium text-text-primary">{selected.length} selected</span>
-          <Button variant="secondary" size="small" onClick={exportSelected}>Export selected</Button>
+          <Button variant="secondary" size="small" onClick={exportSelected}>Export .xlsx</Button>
           {screen?.supportsDeactivate && <Button variant="secondary" size="small" onClick={() => changeStatus(selected, section === "Security & Devices" ? "Revoked" : "Deactivated")}>{section === "Security & Devices" ? "Revoke selected devices" : "Deactivate selected"}</Button>}
           {section === "Integrations" && (profile === "IT Administrator" || profile === "CEO / Super Admin") && <Button variant="danger" size="small" onClick={removeSelectedIntegrations}>Remove selected</Button>}
           <Button variant="ghost" size="small" onClick={() => setSelected([])}>Clear selection</Button>

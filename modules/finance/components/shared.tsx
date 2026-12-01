@@ -25,15 +25,15 @@ export function ModuleFrame({ moduleId, moduleName, icon, current, views, childr
   </ReviewShell>;
 }
 
-export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  return <div className="fin-page-heading"><div><h2>{title}</h2>{description ? <p>{description}</p> : null}</div>{actions ? <div className="fin-heading-actions">{actions}</div> : null}</div>;
+export function PageHeading({ title, description, actions, titleExtra }: { title: string; description?: string; actions?: ReactNode; titleExtra?: ReactNode }) {
+  return <div className="fin-page-heading"><div><h2>{title}{titleExtra ? <span className="fin-page-title-extra">{titleExtra}</span> : null}</h2>{description ? <p>{description}</p> : null}</div>{actions ? <div className="fin-heading-actions">{actions}</div> : null}</div>;
 }
 
 export function MetricCards({ items }: { items: { label: string; value: string; note?: string }[] }) {
   return <div className="fin-metrics">{items.map(item => <article className="fin-metric-card" key={item.label}><span>{item.label}</span><strong>{item.value}</strong>{item.note ? <small>{item.note}</small> : null}</article>)}</div>;
 }
 
-export function DataTable({ headers, children, empty, initialFrozenColumns = [], hiddenColumns: controlledHiddenColumns, onHiddenColumnsChange }: { headers: ReactNode[]; children: ReactNode; empty?: boolean; initialFrozenColumns?: number[]; hiddenColumns?: number[]; onHiddenColumnsChange?: (columns: number[]) => void }) {
+export function DataTable({ headers, children, empty, initialFrozenColumns = [], hiddenColumns: controlledHiddenColumns, onHiddenColumnsChange, ariaLabel, columnWidthFor }: { headers: ReactNode[]; children: ReactNode; empty?: boolean; initialFrozenColumns?: number[]; hiddenColumns?: number[]; onHiddenColumnsChange?: (columns: number[]) => void; ariaLabel?: string; columnWidthFor?: (index: number) => number | undefined }) {
   const [openColumn, setOpenColumn] = useState<number | null>(null);
   const [sort, setSort] = useState<{ index: number; direction: "asc" | "desc" } | null>(null);
   const [columnOrder, setColumnOrder] = useState(() => headers.map((_, index) => index));
@@ -118,11 +118,12 @@ export function DataTable({ headers, children, empty, initialFrozenColumns = [],
     const rowKey = String(row.key ?? "");
     const rowCells = orderedCells.map((cell, index) => {
       const column = orderedVisibleColumns[index];
-      if (!frozenColumns.has(column)) return cell;
+      const width = columnWidthFor?.(column);
+      if (!frozenColumns.has(column) && width === undefined) return cell;
       const offset = stickyOffsets.get(column) ?? 0;
       return isValidElement(cell) ? cloneElement(cell as ReactElement<{ className?: string; style?: CSSProperties }>, {
-        className: `${(cell.props as { className?: string }).className ?? ""} fin-table-cell-frozen`.trim(),
-        style: { ...(cell.props as { style?: CSSProperties }).style, "--fin-sticky-offset": `${offset}px` } as CSSProperties,
+        className: `${(cell.props as { className?: string }).className ?? ""} ${frozenColumns.has(column) ? "fin-table-cell-frozen" : ""}`.trim(),
+        style: { ...(cell.props as { style?: CSSProperties }).style, ...(frozenColumns.has(column) ? { "--fin-sticky-offset": `${offset}px` } : {}), ...(width === undefined ? {} : { width, minWidth: width }) } as CSSProperties,
       }) : cell;
     });
     return cloneElement(row, { key: rowKey, children: rowCells });
@@ -157,7 +158,7 @@ export function DataTable({ headers, children, empty, initialFrozenColumns = [],
   return <>
     {hiddenColumns.length ? <div className="fin-table-restore-bar"><span>{hiddenColumns.length} hidden</span><Dropdown><DropdownTrigger className="fin-table-restore-trigger"><RiEyeLine aria-hidden="true" />Show columns</DropdownTrigger><DropdownPopover aria-label="Show hidden columns" placement="bottom end" className="fin-table-column-menu">{hiddenColumns.map(index => <DropdownItem key={index} onSelect={() => updateHiddenColumns(hiddenColumns.filter(column => column !== index))}><RiEyeLine aria-hidden="true" /><span>Show {columnLabel(headers[index])}</span></DropdownItem>)}</DropdownPopover></Dropdown></div> : null}
     <div className="fin-table-scroll">
-      <table className="fin-table" ref={tableRef}><thead><tr>{orderedVisibleColumns.map(index => <th key={index} scope="col" ref={element => { if (element) headerRefs.current.set(index, element); else headerRefs.current.delete(index); }} className={frozenColumns.has(index) ? "fin-table-cell-frozen" : undefined} style={frozenColumns.has(index) ? { "--fin-sticky-offset": `${stickyOffsets.get(index) ?? 0}px` } as CSSProperties : undefined}>{menuHeader(headers[index], index)}</th>)}</tr></thead><tbody>{empty || !renderedRows.length ? <tr><td className="fin-empty" colSpan={orderedVisibleColumns.length}>No matching records</td></tr> : renderedRows}</tbody></table>
+      <table aria-label={ariaLabel} className="fin-table" ref={tableRef}><thead><tr>{orderedVisibleColumns.map(index => { const width = columnWidthFor?.(index); return <th key={index} scope="col" ref={element => { if (element) headerRefs.current.set(index, element); else headerRefs.current.delete(index); }} className={frozenColumns.has(index) ? "fin-table-cell-frozen" : undefined} style={{ ...(frozenColumns.has(index) ? { "--fin-sticky-offset": `${stickyOffsets.get(index) ?? 0}px` } : {}), ...(width === undefined ? {} : { width, minWidth: width }) } as CSSProperties}>{menuHeader(headers[index], index)}</th>; })}</tr></thead><tbody>{empty || !renderedRows.length ? <tr><td className="fin-empty" colSpan={orderedVisibleColumns.length}>No matching records</td></tr> : renderedRows}</tbody></table>
     </div>
   </>;
 }

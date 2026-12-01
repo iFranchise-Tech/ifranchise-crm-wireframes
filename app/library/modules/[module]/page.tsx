@@ -24,7 +24,7 @@ export default async function ModuleScopePage({ params, searchParams }: { params
   if (id === "finance") return <FinanceWorkspace view={query.view ?? "Overview"} />;
   if (id === "invoices") return <InvoiceWorkspace view={query.view ?? "Overview"} />;
   if (id === "reports") return <ReportsWorkspace view={query.view ?? "Overview"} />;
-  if (id === "calling") return <CallingWorkspace view={query.view ?? "Overview"} />;
+  if (id === "calling") return <CallingWorkspace view={query.view ?? "Call Activity"} />;
   const isOverview = query.view === "overview";
   const scopeHref = `/library/modules/${module.id}`;
   const overviewHref = `${scopeHref}?view=overview`;

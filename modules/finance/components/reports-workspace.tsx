@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadXlsx } from "@/modules/shared/xlsx-export";
+
 import { useEffect, useMemo, useState } from "react";
 import { RiFilter3Line, RiSearchLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
@@ -143,12 +145,11 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     { label: "Verified payments", value: formatMoney(verifiedCollections) },
   ];
 
-  function downloadCsv() {
+  function downloadReport() {
     const headings = ["Record ID", "Customer / item", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value", "Notes"];
-    const csv = [headings.join(","), ...selectedRows.map(item => [item.id, item.label, item.brand, item.employee, item.source, item.stage, item.status, item.date, item.value, item.notes ?? ""].map(value => `"${String(value).replaceAll('"', '""')}"`).join(","))].join("\r\n");
-    const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); link.download = `ifranchise-${current.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`; link.click(); URL.revokeObjectURL(link.href);
-    const entry = createAudit("REPORT-EXPORT", "", "Filtered report CSV exported", "—", "Complete", actor, `${current} · ${selectedRows.length} rows · ${range}`);
-    const next = { ...finance, audit: [entry, ...finance.audit] }; setFinance(next); writeFinanceState(next); setNotice("Filtered CSV downloaded. Export action recorded in the preview audit.");
+    downloadXlsx(`ifranchise-${current.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.xlsx`, "Report", [headings, ...selectedRows.map(item => [item.id, item.label, item.brand, item.employee, item.source, item.stage, item.status, item.date, item.value, item.notes ?? ""])]);
+    const entry = createAudit("REPORT-EXPORT", "", "Filtered report Excel exported", "—", "Complete", actor, `${current} · ${selectedRows.length} rows · ${range}`);
+    const next = { ...finance, audit: [entry, ...finance.audit] }; setFinance(next); writeFinanceState(next); setNotice("Filtered Excel report downloaded. Export action recorded in the preview audit.");
   }
 
   const headings = current === "Finance" ? ["Payment", "Customer / opportunity", "Brand", "Submitted by", "Mode", "Status", "Date", "Verified amount", "Reference"] : current === "Meetings" ? ["Meeting", "Title", "Brand", "Employee", "Category", "Status", "Scheduled", "Outcome"] : ["Record", "Customer / opportunity", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value"];
@@ -169,7 +170,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   </Dropdown>;
   return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={views.map(id => ({ id, label: id }))} showPreviewNotice={false}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
-    <PageHeading title={current === "Overview" ? "Reports & MIS" : current} description={current === "Overview" ? "Operational performance from the CRM records available in this preview." : `${current} · filtered from the connected preview records.`} actions={<><Input aria-label="Search report records" placeholder="Search records…" leadingIcon={RiSearchLine} className="fin-report-search" value={search} onChange={setSearch} fieldClassName="fin-input" />{reportFilterControl}<Select aria-label="Preview report permissions" selectedKey={role} onSelectionChange={key => setRole(String(key))} className="fin-role-select"><SelectItem id="MIS / Operations">MIS / Operations</SelectItem><SelectItem id="CEO / Super Admin">CEO / Super Admin</SelectItem><SelectItem id="Finance">Finance</SelectItem><SelectItem id="Marketing">Marketing</SelectItem><SelectItem id="Reporting Manager">Reporting Manager</SelectItem><SelectItem id="BDA / Sales Employee">BDA / Sales Employee</SelectItem><SelectItem id="Brand User">Brand User</SelectItem></Select><Button variant="secondary" onClick={downloadCsv}>Export CSV</Button></>} />
+    <PageHeading title={current === "Overview" ? "Reports & MIS" : current} description={current === "Overview" ? "Operational performance from the CRM records available in this preview." : `${current} · filtered from the connected preview records.`} actions={<><Input aria-label="Search report records" placeholder="Search records…" leadingIcon={RiSearchLine} className="fin-report-search" value={search} onChange={setSearch} fieldClassName="fin-input" />{reportFilterControl}<Select aria-label="Preview report permissions" selectedKey={role} onSelectionChange={key => setRole(String(key))} className="fin-role-select"><SelectItem id="MIS / Operations">MIS / Operations</SelectItem><SelectItem id="CEO / Super Admin">CEO / Super Admin</SelectItem><SelectItem id="Finance">Finance</SelectItem><SelectItem id="Marketing">Marketing</SelectItem><SelectItem id="Reporting Manager">Reporting Manager</SelectItem><SelectItem id="BDA / Sales Employee">BDA / Sales Employee</SelectItem><SelectItem id="Brand User">Brand User</SelectItem></Select><Button variant="secondary" onClick={downloadReport}>Export .xlsx</Button></>} />
     <MetricCards items={metricItems} />
     {current === "Sales pipeline" ? <section className="fin-panel"><div className="fin-panel-heading fin-stage-heading"><div><h3>Opportunities by stage</h3><p>Choose a stage to focus the records below</p></div><Select aria-label="Filter pipeline stage" selectedKey={stage} onSelectionChange={key => setStage(String(key))} className="fin-stage-select"><SelectItem id="All stages">All stages</SelectItem>{reportStages.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div><div className="fin-stage-summary"><span>{stage === "All stages" ? "All stages" : stage}</span><strong>{selectedRows.length}</strong><span>{selectedRows.length === 1 ? "opportunity" : "opportunities"}</span><span className="fin-stage-summary-note">matching current filters</span></div></section> : null}
     {current === "Sales performance" ? <section className="fin-panel"><div className="fin-panel-heading"><div><h3>Employee performance</h3><p>Current opportunity ownership snapshot; prior handlers are not attributed</p></div></div><DataTable headers={["Employee", "Assigned opportunities", "Active", "Won", "Won deal value"]}>{teamRollup.filter(item => brand === "All brands" || initialOpportunities.some(opp => opp.owner === item.name && opp.brand === brand)).map(item => <tr key={item.name}><td><strong>{item.name}</strong></td><td>{item.leads}</td><td>{item.active}</td><td>{item.won}</td><td>{formatMoney(item.value)}</td></tr>)}</DataTable></section> : null}

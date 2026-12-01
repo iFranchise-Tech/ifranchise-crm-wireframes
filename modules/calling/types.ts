@@ -28,6 +28,25 @@ export type CallRecord = {
 export type CallingFlagStatus = "Detected" | "Under Review" | "Investigating" | "Resolved" | "Dismissed";
 export type CallingFlag = { id: string; employeeId: string; employeeName: string; phone: string; contactName?: string; reason: string; callIds: string[]; count: number; connectedSeconds: number; firstAt: string; latestAt: string; severity: "Low" | "Medium" | "High"; status: CallingFlagStatus; reviewer?: string; remarks?: string };
 export type CallAudit = { id: string; at: string; actor: string; action: string; recordId: string; detail: string };
-export type CallingSettings = { unknownRepeatThreshold: number; unknownLongCallMinutes: number; highFrequencyThreshold: number; recordingRetentionDays: number; unknownMonitoring: boolean; managerMissedCallAlerts: boolean; reviewRequiredForUnknown: boolean };
+export type CallingSettings = {
+  unknownRepeatThreshold: number;
+  unknownLongCallMinutes: number;
+  highFrequencyThreshold: number;
+  recordingRetentionDays: number;
+  unknownMonitoring: boolean;
+  managerMissedCallAlerts: boolean;
+  reviewRequiredForUnknown: boolean;
+  outgoingCallingEnabled: boolean;
+  callActivityAccessEnabled: boolean;
+  incomingCallTrackingEnabled: boolean;
+  recordingMechanismEnabled: boolean;
+  recordingConsentConfirmed: boolean;
+  answeringDetectionSupported: boolean;
+  notifyFlagReview: boolean;
+  notifyUploadFailures: boolean;
+  notifyDailySummary: boolean;
+  callbackSlaHours: number;
+  escalateUnresolvedFlagsAfterHours: number;
+};
 export type LocalContact = { id: string; name: string; phone: string; email: string; createdAt: string };
 export type CallingState = { calls: CallRecord[]; flags: CallingFlag[]; audit: CallAudit[]; settings: CallingSettings; localContacts: LocalContact[] };

@@ -6,6 +6,7 @@ import { initialUsers } from "@/modules/users-roles/data";
 import type { CallRecord, CallingFlag, CallingSettings, CallingState } from "./types";
 
 const storageKey = "ifranchise:calling-management:v1";
+const recordingSamplesKey = "ifranchise:calling-recording-samples:v3";
 const stamp = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
 const activeSales = initialUsers.filter(user => user.status === "Active" && user.department === "Sales");
 const leadOwner = (name: string) => activeSales.find(user => user.name === name) ?? activeSales[0];
@@ -18,6 +19,17 @@ const settings: CallingSettings = {
   unknownMonitoring: true,
   managerMissedCallAlerts: true,
   reviewRequiredForUnknown: true,
+  outgoingCallingEnabled: true,
+  callActivityAccessEnabled: true,
+  incomingCallTrackingEnabled: true,
+  recordingMechanismEnabled: true,
+  recordingConsentConfirmed: true,
+  answeringDetectionSupported: false,
+  notifyFlagReview: true,
+  notifyUploadFailures: true,
+  notifyDailySummary: false,
+  callbackSlaHours: 4,
+  escalateUnresolvedFlagsAfterHours: 24,
 };
 
 function demoCall(index: number, minutesAgo: number, leadIndex: number, direction: "Incoming" | "Outgoing", status: CallRecord["status"], durationSeconds: number, unknown = false): CallRecord {
@@ -42,9 +54,9 @@ function demoCall(index: number, minutesAgo: number, leadIndex: number, directio
     durationSeconds,
     ringingSeconds: durationSeconds > 0 ? 18 : 27,
     status,
-    recording: index === 3 ? "Upload failed" : index === 6 ? "Metadata only" : "Unavailable",
+    recording: index === 3 ? "Upload failed" : [6, 9, 10, 12].includes(index) ? "Metadata only" : "Unavailable",
     sourceDevice: "Android device · sample record",
-    syncStatus: index === 3 ? "Upload failed" : "Synced · preview",
+    syncStatus: index === 3 ? "Upload failed" : index === 10 ? "Not connected" : "Synced · preview",
     disposition: durationSeconds > 0 ? ["Interested", "Follow-up required", "Information shared"][index % 3] : undefined,
     note: durationSeconds > 0 ? "Sample activity for workspace review." : undefined,
   };
@@ -136,6 +148,34 @@ function isCallingState(value: unknown): value is CallingState {
   return Array.isArray(state.calls) && Array.isArray(state.flags) && Array.isArray(state.audit) && !!state.settings && Array.isArray(state.localContacts);
 }
 
+function normalizeCallingState(state: CallingState): CallingState {
+  return { ...state, settings: { ...settings, ...state.settings } };
+}
+
+function restoreSampleCalls(state: CallingState): CallingState {
+  if (state.calls.length > 0) return state;
+  return {
+    ...state,
+    calls: seedCalls,
+    flags: detectCallingFlags(seedCalls, state.settings),
+  };
+}
+
+function upgradeRecordingSamples(state: CallingState): CallingState {
+  if (window.localStorage.getItem(recordingSamplesKey) === "done") return state;
+  const availableIds = new Set(["CALL-6406", "CALL-6409", "CALL-6410", "CALL-6412"]);
+  const unavailableId = "CALL-6403";
+  const calls = state.calls.map(call => {
+    if (availableIds.has(call.id)) return { ...call, recording: "Metadata only" as const, syncStatus: call.id === "CALL-6410" ? "Not connected" as const : "Synced · preview" as const };
+    if (call.id === unavailableId) return { ...call, recording: "Upload failed" as const, syncStatus: "Upload failed" as const };
+    return call;
+  });
+  const next = calls.some((call, index) => call !== state.calls[index]) ? { ...state, calls } : state;
+  if (next !== state) window.localStorage.setItem(storageKey, JSON.stringify(next));
+  window.localStorage.setItem(recordingSamplesKey, "done");
+  return next;
+}
+
 export function useCallingStore() {
   const [state, setState] = useState<CallingState | null>(null);
   const [error, setError] = useState("");
@@ -145,7 +185,10 @@ export function useCallingStore() {
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         if (!isCallingState(parsed)) throw new Error("Saved calling preview data could not be read. It has not been overwritten.");
-        setState(parsed);
+        const normalized = normalizeCallingState(parsed);
+        const restored = restoreSampleCalls(normalized);
+        if (restored !== normalized) window.localStorage.setItem(storageKey, JSON.stringify(restored));
+        setState(upgradeRecordingSamples(restored));
       } else {
         const first = createInitialCallingState();
         window.localStorage.setItem(storageKey, JSON.stringify(first));
@@ -159,7 +202,7 @@ export function useCallingStore() {
         else {
           const parsed: unknown = JSON.parse(event.newValue);
           if (!isCallingState(parsed)) throw new Error();
-          setState(parsed);
+          setState(normalizeCallingState(parsed));
         }
       } catch { setError("Updated calling preview data could not be read."); }
     };
