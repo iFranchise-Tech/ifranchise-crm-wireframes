@@ -39,6 +39,15 @@ const modulePermissions: Record<string, string> = {
 
 function roleIdForProfile(profile: AccessProfile) {
   if (profile.id === "ceo" || profile.id === "sumanth" || /ceo|super.?admin/i.test(`${profile.name} ${profile.title}`)) return "ceo";
+  const roleLabel = `${profile.title} ${"label" in profile ? String(profile.label ?? "") : ""}`.toLowerCase();
+  if (/\bmis\b|operations/.test(roleLabel)) return "mis";
+  if (/reporting manager|\bmanager\b/.test(roleLabel)) return "manager";
+  if (/bda|sales employee|sales executive|business development/.test(roleLabel)) return "bda";
+  if (/finance/.test(roleLabel)) return "finance";
+  if (/marketing/.test(roleLabel)) return "marketing";
+  if (/brand user|brand/.test(roleLabel)) return "brand";
+  if (/human resources|\bhr\b/.test(roleLabel)) return "hr";
+  if (/it administrator|\bit\b/.test(roleLabel)) return "it";
   const linkedUser = initialUsers.find(user => user.id === profile.id || user.name === profile.name);
   if (linkedUser) return linkedUser.roleId;
   if (profile.id === "assignment-coordinator" || /manager|coordinator/i.test(profile.title)) return "manager";
@@ -75,6 +84,7 @@ export function canProfilePerformModuleAction(profile: AccessProfile, moduleName
   if (!permission) return false;
   const roleId = roleIdForProfile(profile);
   if (roleId === "ceo") return true;
+  if (!canProfileAccessModule(profile, moduleName)) return false;
   const role = initialRoles.find(item => item.id === roleId);
   return !!role?.grants.some(grant => grant.module === permission && grant.actions.includes(action));
 }

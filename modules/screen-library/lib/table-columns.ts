@@ -55,7 +55,7 @@ export function readActiveCrmRole(): ActiveCrmProfile {
       if (profile.id && profile.name && profile.title) return profile as ActiveCrmProfile;
     }
   } catch {
-    // Use the assignment profile if no CRM role has been selected yet.
+    // Keep the fallback in sync with the global role switcher's Super Admin default.
   }
-  return { id: "assignment-coordinator", name: "Anitha K", title: "Lead Coordinator" };
+  return { id: "ceo", name: "Mohammad Abrar", title: "Superadmin", label: "Super Admin" };
 }
