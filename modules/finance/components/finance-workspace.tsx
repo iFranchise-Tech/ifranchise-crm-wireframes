@@ -23,7 +23,7 @@ type PaymentDraft = { opportunityId: string; amount: string; date: string; mode:
 const emptyPayment = (): PaymentDraft => ({ opportunityId: opportunities[0]?.id ?? "", amount: "", date: dateKey(), mode: "UPI", reference: "", payer: "", payerType: "Individual", relationship: "Applicant", proofName: "", remarks: "" });
 
 export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
-  const current = views.includes(view) ? view : "Overview";
+  const requestedCurrent = views.includes(view) ? view : "Overview";
   const [state, setState] = useState<FinancialState>(() => createInitialFinanceState());
   const [hydrated, setHydrated] = useState(false);
   const [search, setSearch] = useState("");
@@ -78,12 +78,13 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
       && (statusFilter === "All statuses" || item.status === statusFilter)
       && (modeFilter === "All payment modes" || item.mode === modeFilter);
   });
-  const canViewPayments = !profileHydrated || canProfileAccessModule(activeProfile, "Payments & Finance");
+  const canViewPayments = !profileHydrated || canProfileAccessModule(activeProfile, "Payment Verification");
   const canRecordPayment = profileHydrated && canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Create");
   const canVerifyPayments = profileHydrated && (canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Verify") || canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Approve"));
   const canExportPayments = profileHydrated && canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Export");
   const canViewPricing = !profileHydrated || canProfileAccessModule(activeProfile, "Finance");
   const canManagePricing = profileHydrated && (canProfilePerformModuleAction(activeProfile, "Finance", "Create") || canProfilePerformModuleAction(activeProfile, "Finance", "Edit"));
+  const current = profileHydrated && requestedCurrent === "Overview" && !canViewPayments && canViewPricing ? "Pricing" : requestedCurrent;
   const activePaymentFilterCount = Number(statusFilter !== "All statuses") + Number(modeFilter !== "All payment modes") + Number(Boolean(search.trim()));
   const selectedOpportunity = opportunities.find(item => item.id === paymentDraft.opportunityId);
   const openPayments = state.payments.filter(item => item.status === "Pending Verification" || item.status === "Additional Information Required");

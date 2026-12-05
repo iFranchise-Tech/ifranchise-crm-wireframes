@@ -33,13 +33,14 @@ const modulePermissions: Record<string, string> = {
   "Sales Pipeline": "Sales Pipeline", "Sales Pipeline Management": "Sales Pipeline", "Meetings & Follow-ups": "Meetings & Follow-ups",
   "Marketing & Meta Integration": "Marketing & Meta", "Marketing & campaigns": "Marketing & Meta", "Calling Management": "Calling Records",
   "Reports & MIS": "MIS Reports", "Employee Productivity": "MIS Reports", "Data Management & Security": "System Administration", "IT & System Administration": "System Administration",
-  "Payments & Finance": "Payment Verification", "Invoices": "Invoice Management", "Invoice Management": "Invoice Management", "Finance": "Invoice Management",
+  "Payments & Finance": "Payment Verification", "Payment Verification": "Payment Verification", "Invoices": "Invoice Management", "Invoice Management": "Invoice Management", "Finance": "Invoice Management",
   "Notifications & Automation": "MIS Reports",
 };
 
 function roleIdForProfile(profile: AccessProfile) {
-  if (profile.id === "ceo" || profile.id === "sumanth" || /ceo|super.?admin/i.test(`${profile.name} ${profile.title}`)) return "ceo";
-  const roleLabel = `${profile.title} ${"label" in profile ? String(profile.label ?? "") : ""}`.toLowerCase();
+  const label = "label" in profile ? String(profile.label ?? "") : "";
+  if (profile.id === "ceo" || profile.id === "sumanth" || /ceo|super.?admin/i.test(`${profile.name} ${profile.title} ${label}`)) return "ceo";
+  const roleLabel = `${profile.title} ${label}`.toLowerCase();
   if (/\bmis\b|operations/.test(roleLabel)) return "mis";
   if (/reporting manager|\bmanager\b/.test(roleLabel)) return "manager";
   if (/bda|sales employee|sales executive|business development/.test(roleLabel)) return "bda";
@@ -63,6 +64,9 @@ function roleIdForProfile(profile: AccessProfile) {
 export function canProfileAccessModule(profile: AccessProfile, moduleName: string, rules: ReportAccessRule[] = readReportAccessRules()) {
   const permission = modulePermissions[moduleName];
   if (!permission) return true;
+  const relatedPermissions = moduleName === "Payments & Finance"
+    ? ["Payments & Finance", "Payment Verification", "Invoice Management"]
+    : [permission];
   const roleId = roleIdForProfile(profile);
   if (roleId === "ceo") return true;
   const explicitRule = findReportAccessRule(rules, profile);
@@ -75,8 +79,13 @@ export function canProfileAccessModule(profile: AccessProfile, moduleName: strin
   // A designation-level module selection should not accidentally remove that baseline.
   if (role?.id === "manager" && permission === "MIS Reports") return true;
   const accessRule = explicitRule ?? simulatedDesignationRule;
-  if (accessRule) return accessRule.modules.includes(permission);
-  return !!role?.grants.some(grant => grant.module === permission && grant.actions.includes("View"));
+  if (accessRule) {
+    const configuredPermissions = moduleName === "Payments & Finance" || permission === "Payment Verification" || permission === "Invoice Management"
+      ? [...relatedPermissions, "Payments & Finance"]
+      : relatedPermissions;
+    return accessRule.modules.some(module => configuredPermissions.includes(module));
+  }
+  return !!role?.grants.some(grant => relatedPermissions.includes(grant.module) && grant.actions.includes("View"));
 }
 
 export function canProfilePerformModuleAction(profile: AccessProfile, moduleName: string, action: Action) {
@@ -86,5 +95,6 @@ export function canProfilePerformModuleAction(profile: AccessProfile, moduleName
   if (roleId === "ceo") return true;
   if (!canProfileAccessModule(profile, moduleName)) return false;
   const role = initialRoles.find(item => item.id === roleId);
-  return !!role?.grants.some(grant => grant.module === permission && grant.actions.includes(action));
+  const actionPermissions = moduleName === "Payments & Finance" ? ["Payments & Finance", "Payment Verification"] : [permission];
+  return !!role?.grants.some(grant => actionPermissions.includes(grant.module) && grant.actions.includes(action));
 }
