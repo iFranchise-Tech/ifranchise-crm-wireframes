@@ -8,6 +8,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { Select, SelectItem } from "@/components/base/select/select";
+import { Modal } from "@/components/base/modal/modal";
 import { useDeleteConfirmation } from "@/components/base/modal/use-delete-confirmation";
 
 export type LeadFilterRule = { id: string; field: string; operator: string; value: string };
@@ -65,6 +66,9 @@ export function AdvancedLeadFilters({
   description = "Build and save a focused lead view.",
   recordLabel = "leads",
   className,
+  drawerClassName,
+  drawerOverlayClassName,
+  showFieldSearch = true,
   searchPlaceholder = "Find a field",
   contextFilters,
 }: {
@@ -83,6 +87,9 @@ export function AdvancedLeadFilters({
   description?: string;
   recordLabel?: string;
   className?: string;
+  drawerClassName?: string;
+  drawerOverlayClassName?: string;
+  showFieldSearch?: boolean;
   searchPlaceholder?: string;
   contextFilters?: ReactNode;
 }) {
@@ -166,7 +173,8 @@ export function AdvancedLeadFilters({
   }
 
   return (
-    <aside id={id} className={cx("ld-advanced-filter-panel", className)} aria-label="Advanced filters">
+    <Modal isOpen onOpenChange={open => { if (!open) onClose(); }} size="md" className={cx("ld-filter-drawer", drawerClassName)} overlayClassName={cx("ld-filter-overlay", drawerOverlayClassName)} aria-label="Lead filters">
+    <aside id={id} className={cx("ld-advanced-filter-panel", "ld-advanced-filter-modal-panel", className)} aria-label="Advanced filters">
       <header className="ld-advanced-filter-header">
         <div className="ld-advanced-filter-title">
           <span className="ld-advanced-filter-icon"><RiFilter3Line aria-hidden="true" /></span>
@@ -177,8 +185,8 @@ export function AdvancedLeadFilters({
 
       <div className="ld-filter-body-wrap"><div className="ld-filter-body" onScroll={scrollFade.onScroll}>
       {contextFilters}
-      <SearchField aria-label="Search filter fields" placeholder={searchPlaceholder} value={fieldSearch} onChange={setFieldSearch} className="ld-advanced-filter-search" fieldClassName="bg-background-primary-default" />
-      {fieldSearch && <div className="ld-filter-field-suggestions" aria-label="Matching filter fields">
+      {showFieldSearch ? <SearchField aria-label="Search filter fields" placeholder={searchPlaceholder} value={fieldSearch} onChange={setFieldSearch} className="ld-advanced-filter-search" fieldClassName="bg-background-primary-default" /> : null}
+      {showFieldSearch && fieldSearch && <div className="ld-filter-field-suggestions" aria-label="Matching filter fields">
         {filteredFields.slice(0, 5).map(field => <button type="button" key={field.id} onClick={() => { setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${Date.now()}`, field: field.id, operator: operators(field)[0], value: "" }] })); setFieldSearch(""); }}>{field.name}<RiAddLine aria-hidden="true" /></button>)}
         {!filteredFields.length && <span>No matching fields</span>}
       </div>}
@@ -244,5 +252,6 @@ export function AdvancedLeadFilters({
       </footer>
       {confirmationDialog}
     </aside>
+    </Modal>
   );
 }

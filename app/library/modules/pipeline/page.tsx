@@ -2,6 +2,7 @@ import { SalesPipelineWorkspace } from "@/modules/pipeline/components/sales-pipe
 
 export const metadata = { title: "Sales Pipeline · iFranchise CRM" };
 
-export default function Page() {
-  return <SalesPipelineWorkspace />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ opportunity?: string }> }) {
+  const { opportunity } = await searchParams;
+  return <SalesPipelineWorkspace opportunityId={opportunity} />;
 }

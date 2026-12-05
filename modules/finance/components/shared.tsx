@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { RiArrowDownSLine, RiArrowLeftLine, RiArrowRightLine, RiArrowUpSLine, RiCheckLine, RiEyeLine, RiEyeOffLine, RiPushpinLine, RiSubtractLine, RiUnpinLine } from "@remixicon/react";
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type UIEventHandler } from "react";
+import { RiArrowDownSLine, RiArrowLeftLine, RiArrowRightLine, RiArrowUpSLine, RiCheckLine, RiEyeLine, RiEyeOffLine, RiFileSearchLine, RiPushpinLine, RiSubtractLine, RiUnpinLine } from "@remixicon/react";
 import { Dropdown, DropdownDivider, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import type { IconName } from "@/modules/auth/components/icon";
@@ -8,17 +8,16 @@ import "./workspaces.css";
 
 export type ModuleView = { id: string; label: string };
 
-export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, showPreviewNotice = true, className, headerTitleOnly = false, singleModuleSidebar = false }: {
-  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; showPreviewNotice?: boolean; className?: string; headerTitleOnly?: boolean; singleModuleSidebar?: boolean;
+export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, sidebarFooter, className, headerTitleOnly = false, singleModuleSidebar = false }: {
+  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; sidebarFooter?: ReactNode; className?: string; headerTitleOnly?: boolean; singleModuleSidebar?: boolean;
 }) {
   const base = `/library/modules/${moduleId}`;
   const navigation = <nav className="review-navigation fin-module-nav" aria-label={`${moduleName} navigation`}>
     {views.map(view => <Link key={view.id} className="review-overview-link" href={view.id === "Overview" ? base : `${base}?view=${encodeURIComponent(view.id)}`} aria-current={current === view.id ? "page" : undefined}>{view.label}</Link>)}
   </nav>;
-  return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} moduleDropdown={!singleModuleSidebar} singleModuleSidebar={singleModuleSidebar} controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
+  return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} sidebarFooter={sidebarFooter} moduleDropdown={!singleModuleSidebar} singleModuleSidebar={singleModuleSidebar} controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
     <div className="review-information fin-page-content">
       <div className="fin-content-limit">
-        {showPreviewNotice ? <div className="fin-preview-banner"><span aria-hidden="true">i</span><p>Preview data is stored in this browser. Secure server authorization, shared database storage, file storage and email delivery are not configured.</p></div> : null}
         {children}
       </div>
     </div>
@@ -30,10 +29,10 @@ export function PageHeading({ title, description, actions, titleExtra }: { title
 }
 
 export function MetricCards({ items }: { items: { label: string; value: string; note?: string }[] }) {
-  return <div className="fin-metrics">{items.map(item => <article className="fin-metric-card" key={item.label}><span>{item.label}</span><strong>{item.value}</strong>{item.note ? <small>{item.note}</small> : null}</article>)}</div>;
+  return <div className="fin-metrics">{items.map(item => <article className="fin-metric-card" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></article>)}</div>;
 }
 
-export function DataTable({ headers, children, empty, initialFrozenColumns = [], hiddenColumns: controlledHiddenColumns, onHiddenColumnsChange, ariaLabel, columnWidthFor }: { headers: ReactNode[]; children: ReactNode; empty?: boolean; initialFrozenColumns?: number[]; hiddenColumns?: number[]; onHiddenColumnsChange?: (columns: number[]) => void; ariaLabel?: string; columnWidthFor?: (index: number) => number | undefined }) {
+export function DataTable({ headers, children, empty, initialFrozenColumns = [], hiddenColumns: controlledHiddenColumns, onHiddenColumnsChange, ariaLabel, columnWidthFor, onTableScroll }: { headers: ReactNode[]; children: ReactNode; empty?: boolean; initialFrozenColumns?: number[]; hiddenColumns?: number[]; onHiddenColumnsChange?: (columns: number[]) => void; ariaLabel?: string; columnWidthFor?: (index: number) => number | undefined; onTableScroll?: UIEventHandler<HTMLDivElement> }) {
   const [openColumn, setOpenColumn] = useState<number | null>(null);
   const [sort, setSort] = useState<{ index: number; direction: "asc" | "desc" } | null>(null);
   const [columnOrder, setColumnOrder] = useState(() => headers.map((_, index) => index));
@@ -155,10 +154,11 @@ export function DataTable({ headers, children, empty, initialFrozenColumns = [],
       </DropdownPopover>
     </Dropdown>;
   };
+  const isEmpty = Boolean(empty || !renderedRows.length);
   return <>
-    {hiddenColumns.length ? <div className="fin-table-restore-bar"><span>{hiddenColumns.length} hidden</span><Dropdown><DropdownTrigger className="fin-table-restore-trigger"><RiEyeLine aria-hidden="true" />Show columns</DropdownTrigger><DropdownPopover aria-label="Show hidden columns" placement="bottom end" className="fin-table-column-menu">{hiddenColumns.map(index => <DropdownItem key={index} onSelect={() => updateHiddenColumns(hiddenColumns.filter(column => column !== index))}><RiEyeLine aria-hidden="true" /><span>Show {columnLabel(headers[index])}</span></DropdownItem>)}</DropdownPopover></Dropdown></div> : null}
-    <div className="fin-table-scroll">
-      <table aria-label={ariaLabel} className="fin-table" ref={tableRef}><thead><tr>{orderedVisibleColumns.map(index => { const width = columnWidthFor?.(index); return <th key={index} scope="col" ref={element => { if (element) headerRefs.current.set(index, element); else headerRefs.current.delete(index); }} className={frozenColumns.has(index) ? "fin-table-cell-frozen" : undefined} style={{ ...(frozenColumns.has(index) ? { "--fin-sticky-offset": `${stickyOffsets.get(index) ?? 0}px` } : {}), ...(width === undefined ? {} : { width, minWidth: width }) } as CSSProperties}>{menuHeader(headers[index], index)}</th>; })}</tr></thead><tbody>{empty || !renderedRows.length ? <tr><td className="fin-empty" colSpan={orderedVisibleColumns.length}>No matching records</td></tr> : renderedRows}</tbody></table>
+    {!isEmpty && hiddenColumns.length ? <div className="fin-table-restore-bar"><span>{hiddenColumns.length} hidden</span><Dropdown><DropdownTrigger className="fin-table-restore-trigger"><RiEyeLine aria-hidden="true" />Show columns</DropdownTrigger><DropdownPopover aria-label="Show hidden columns" placement="bottom end" className="fin-table-column-menu">{hiddenColumns.map(index => <DropdownItem key={index} onSelect={() => updateHiddenColumns(hiddenColumns.filter(column => column !== index))}><RiEyeLine aria-hidden="true" /><span>Show {columnLabel(headers[index])}</span></DropdownItem>)}</DropdownPopover></Dropdown></div> : null}
+    <div className={isEmpty ? "fin-table-scroll fin-table-empty-scroll" : "fin-table-scroll"} onScroll={onTableScroll}>
+      {isEmpty ? <div className="fin-empty-state" role="status"><span className="fin-empty-state-illustration" aria-hidden="true"><RiFileSearchLine /></span><span>No matching records</span></div> : <table aria-label={ariaLabel} className="fin-table" ref={tableRef}><thead><tr>{orderedVisibleColumns.map(index => { const width = columnWidthFor?.(index); return <th key={index} scope="col" ref={element => { if (element) headerRefs.current.set(index, element); else headerRefs.current.delete(index); }} className={frozenColumns.has(index) ? "fin-table-cell-frozen" : undefined} style={{ ...(frozenColumns.has(index) ? { "--fin-sticky-offset": `${stickyOffsets.get(index) ?? 0}px` } : {}), ...(width === undefined ? {} : { width, minWidth: width }) } as CSSProperties}>{menuHeader(headers[index], index)}</th>; })}</tr></thead><tbody>{renderedRows}</tbody></table>}
     </div>
   </>;
 }

@@ -18,6 +18,7 @@ import { initialEnquiries } from "@/modules/leads/data";
 import { initialUsers } from "@/modules/users-roles/data";
 import { addPreviewNotification } from "@/modules/notifications/store";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
+import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
 import { DataTable, MetricCards, PageHeading, StatusLabel } from "@/modules/finance/components/shared";
 import { detectCallingFlags, makeCallAudit, newCallId, useCallingStore } from "../store";
 import type { CallDirection, CallRecord, CallStatus, CallingFlag, CallingFlagStatus, CallingSettings, CallingState } from "../types";
@@ -142,6 +143,23 @@ function navHref(view: string) { return view === "Overview" || view === "Call Ac
 export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
   const { state, update, error, ready } = useCallingStore();
   const [profile, setProfile] = useState("CEO / Super Admin");
+  useEffect(() => {
+    const syncProfile = () => {
+      const title = readActiveCrmRole().title.toLowerCase();
+      setProfile(title.includes("superadmin") || title.includes("super admin") || title === "ceo" ? "CEO / Super Admin"
+        : title.includes("admin") ? "IT Administrator"
+        : title.includes("coordinator") || title.includes("manager") ? "Reporting Manager"
+        : title.includes("hr") || title.includes("operations") ? "MIS / Operations Executive"
+        : "BDA / Sales Executive");
+    };
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
+  }, []);
   const requestedView = allViews.includes(view as never) ? view : "Call Activity";
   const isAdmin = profile === "CEO / Super Admin" || profile === "IT Administrator";
   const current = requestedView === "Calling Settings" && !isAdmin ? "Call Activity" : requestedView;
@@ -253,7 +271,7 @@ export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
   function createLocalContact(phone: string, name: string, email: string) {
     if (!state || !name.trim()) return;
     const id = `CALL-CON-${crypto.randomUUID().slice(0, 7).toUpperCase()}`;
-    update(prev => ({ ...prev, localContacts: [{ id, name: name.trim(), phone, email: email.trim(), createdAt: new Date().toISOString() }, ...prev.localContacts], calls: prev.calls.map(call => call.phone === phone && !call.contactId ? { ...call, contactId: id, contactName: name.trim(), associationReviewed: true } : call), audit: [makeCallAudit(phone, "Preview contact created", `${name.trim()} is stored in Calling Management preview only; it was not added to the CRM contact directory.`, roleUser?.name), ...prev.audit] }));
+    update(prev => ({ ...prev, localContacts: [{ id, name: name.trim(), phone, email: email.trim(), createdAt: new Date().toISOString() }, ...prev.localContacts], calls: prev.calls.map(call => call.phone === phone && !call.contactId ? { ...call, contactId: id, contactName: name.trim(), associationReviewed: true } : call), audit: [makeCallAudit(phone, "Contact created", `${name.trim()} is stored in Calling Management and was not added to the CRM contact directory.`, roleUser?.name), ...prev.audit] }));
     showActionMessage("Contact created and number linked");
     setAssociationPhone(null);
   }
@@ -296,7 +314,7 @@ export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
     {navigationGroups.map(group => <section className="call-nav-group" key={group.label || "configuration"}>{group.links.filter(item => navAllowed(item.view, profile)).map(item => <Link key={item.view} className="review-overview-link" href={navHref(item.view)} aria-current={current === item.view ? "page" : undefined}><Icon name={item.view === "Call Activity" ? "phone" : item.view === "Team Calling" ? "users" : item.view === "Opportunity timeline" ? "layers" : item.view === "Call Recordings" ? "lock" : item.view === "Unknown Numbers" ? "phone" : item.view === "Suspicious Activity" ? "alert" : item.view === "Calling Settings" ? "settings" : "chart"} />{item.label}</Link>)}</section>)}
   </nav>;
 
-  return <ReviewShell moduleName="Calling Management" icon="phone" subtitle="Calling activity and oversight" overviewHref="/library/modules/calling" title={current} moduleDropdown navigation={nav} controls={<div className="call-profile-control"><span>Preview as</span><Select aria-label="Preview role" selectedKey={profile} onSelectionChange={key => { setProfile(String(key)); setPage(0); }} className="call-role-select">{profiles.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div>} className="calling-shell">
+  return <ReviewShell moduleName="Calling Management" icon="phone" subtitle="Calling activity and oversight" overviewHref="/library/modules/calling" title={current} moduleDropdown navigation={nav} className="calling-shell">
     <div className="review-information call-page-content"><div className="fin-content-limit">
       {error ? <div className="fin-error" role="alert">{error}</div> : null}
       {!ready || !state ? <p className="call-loading">Loading calling workspace…</p> : <>
@@ -340,7 +358,7 @@ function Overview({ calls, flags, talkSeconds, updateView }: { calls: CallRecord
     { label: "Missed calls", value: fmtNumber(calls.filter(call => call.status === "Missed").length), note: "Callback review" },
   ];
   return <>
-    <PageHeading title="Calling overview" description="Call activity, callback workload and review indicators from local preview records." />
+    <PageHeading title="Calling overview" description="Call activity, callback workload and review indicators." />
     <div className="call-metric-grid">{cards.map((item, index) => <button type="button" key={item.label} className="call-metric-button" onClick={() => updateView(index === 0 ? "Incoming Calls" : index === 1 ? "Outgoing Calls" : "Call History")}><MetricCards items={[item]} /></button>)}</div>
     <div className="call-overview-grid">
       <section className="fin-panel"><div className="fin-panel-heading"><div><h3>Incoming and outgoing</h3><p>Captured call metadata by direction</p></div><Link href={navHref("Call History")}>Call history</Link></div><div className="call-distribution"><div><span>Incoming</span><strong>{incoming.length}</strong><i style={{ width: `${calls.length ? Math.max(4, incoming.length / calls.length * 100) : 0}%` }} /></div><div><span>Outgoing</span><strong>{outgoing.length}</strong><i style={{ width: `${calls.length ? Math.max(4, outgoing.length / calls.length * 100) : 0}%` }} /></div><div><span>Connected talk time</span><strong>{durationText(talkSeconds)}</strong><small>Voicemail-suspected, missed and ringing time is not counted as conversation.</small></div></div></section>
@@ -366,7 +384,7 @@ function CallListPage({ current, rows, search, setSearch, hiddenColumns, setHidd
       <PageHeading title={current} description="Find a captured call, review its CRM relationship and inspect its original metadata." actions={<><Input aria-label="Search calls" placeholder="Search this page" leadingIcon={RiSearchLine} fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" value={search} onChange={setSearch} className="call-page-search" />{filterControl}{hiddenColumnControl}<Button variant="secondary" leadingIcon={RiDownloadLine} onClick={onExport} disabled={!canExport}>Export .xlsx</Button><Button leadingIcon={RiAddLine} onClick={onAdd}>Add preview call</Button></>} />
     <section className="fin-panel call-list-panel">
       <DataTable headers={callListHeaders} initialFrozenColumns={[0, 1]} hiddenColumns={hiddenColumns} onHiddenColumnsChange={setHiddenColumns} empty={!rowsForPage.length}>{rowsForPage.map(call => <tr key={call.id} className="call-row-clickable" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-link">{call.id}</span></td><td><span className="call-name-button">{call.contactName ?? "Unknown number"}</span></td><td dir="ltr">{call.phone}</td><td>{call.employeeName}</td><td>{call.opportunityId ? <Link href={`/library/modules/leads?enquiry=${encodeURIComponent(call.opportunityId)}`} onClick={event => event.stopPropagation()}>{call.opportunityId}</Link> : "—"}</td><td>{call.direction}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><StatusLabel>{recordingStatusLabel(call.recording)}</StatusLabel></td></tr>)}</DataTable>
-      <div className="call-table-footer"><span>{actualTotal} records · preview data</span><div><Button variant="secondary" size="small" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}>Previous</Button><span>Page {Math.min(page + 1, Math.max(1, Math.ceil(actualTotal / 10)))} of {Math.max(1, Math.ceil(actualTotal / 10))}</span><Button variant="secondary" size="small" onClick={() => setPage(page + 1)} disabled={(page + 1) * 10 >= actualTotal}>Next</Button></div></div>
+      <div className="call-table-footer"><span>{actualTotal} records</span><div><Button variant="secondary" size="small" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}>Previous</Button><span>Page {Math.min(page + 1, Math.max(1, Math.ceil(actualTotal / 10)))} of {Math.max(1, Math.ceil(actualTotal / 10))}</span><Button variant="secondary" size="small" onClick={() => setPage(page + 1)} disabled={(page + 1) * 10 >= actualTotal}>Next</Button></div></div>
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Narrow calls by direction, status, owner, recording and date." resultCount={actualTotal}>{filterFields}</CallFilterDrawer>
   </div>;
@@ -981,7 +999,7 @@ function CallDetailPanel({ call: initialCall, calls, autoPlay = false, onClose }
 
 function AssociationModal({ phone, state, isOpen, onClose, onAssociate, onCreate }: { phone: string; state: CallingState; isOpen: boolean; onClose: () => void; onAssociate: (phone: string, id: string) => void; onCreate: (phone: string, name: string, email: string) => void }) {
   const [contactId, setContactId] = useState(""); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [mode, setMode] = useState("existing");
-  return <Modal isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }} size="md"><div><ModalHeader title="Associate unknown number" description="Keep the original call and number history; add a contact association for future review." icon={RiPhoneLine} /><ModalBody className="call-modal-body"><p className="call-associated-number" dir="ltr">{phone}</p><Select label="Association method" selectedKey={mode} onSelectionChange={key => setMode(String(key))}><SelectItem id="existing">Link existing CRM contact</SelectItem><SelectItem id="create">Create local preview contact</SelectItem></Select>{mode === "existing" ? <Select label="Contact" selectedKey={contactId} onSelectionChange={key => setContactId(String(key))}><SelectItem id="">Choose a contact</SelectItem>{initialEnquiries.map(item => <SelectItem key={item.id} id={item.id}>{item.name} · {item.id}</SelectItem>)}{state.localContacts.map(item => <SelectItem key={item.id} id={item.id}>{item.name} · preview contact</SelectItem>)}</Select> : <div className="call-form-grid call-form-grid-single"><Input label="Contact name" value={name} onChange={setName} isRequired /><Input label="Email" type="email" value={email} onChange={setEmail} /></div>}<div className="call-inline-note">A newly created contact is kept in Calling Management browser preview only; it will not appear in the CRM directory.</div></ModalBody><ModalFooter><Button variant="secondary" onClick={onClose}>Cancel</Button>{mode === "existing" ? <Button disabled={!contactId} onClick={() => onAssociate(phone, contactId)}>Link contact</Button> : <Button disabled={!name.trim()} onClick={() => onCreate(phone, name, email)}>Create preview contact</Button>}</ModalFooter></div></Modal>;
+  return <Modal isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }} size="md"><div><ModalHeader title="Associate unknown number" description="Keep the original call and number history; add a contact association for future review." icon={RiPhoneLine} /><ModalBody className="call-modal-body"><p className="call-associated-number" dir="ltr">{phone}</p><Select label="Association method" selectedKey={mode} onSelectionChange={key => setMode(String(key))}><SelectItem id="existing">Link existing CRM contact</SelectItem><SelectItem id="create">Create contact</SelectItem></Select>{mode === "existing" ? <Select label="Contact" selectedKey={contactId} onSelectionChange={key => setContactId(String(key))}><SelectItem id="">Choose a contact</SelectItem>{initialEnquiries.map(item => <SelectItem key={item.id} id={item.id}>{item.name} · {item.id}</SelectItem>)}{state.localContacts.map(item => <SelectItem key={item.id} id={item.id}>{item.name} · Calling contact</SelectItem>)}</Select> : <div className="call-form-grid call-form-grid-single"><Input label="Contact name" value={name} onChange={setName} isRequired /><Input label="Email" type="email" value={email} onChange={setEmail} /></div>}<div className="call-inline-note">A newly created contact stays in Calling Management and is not added to the CRM directory.</div></ModalBody><ModalFooter><Button variant="secondary" onClick={onClose}>Cancel</Button>{mode === "existing" ? <Button disabled={!contactId} onClick={() => onAssociate(phone, contactId)}>Link contact</Button> : <Button disabled={!name.trim()} onClick={() => onCreate(phone, name, email)}>Create contact</Button>}</ModalFooter></div></Modal>;
 }
 
 function FlagEvidencePanel({ flag, calls, onClose, onSave, canReview, onOpenCall }: { flag: CallingFlag; calls: CallRecord[]; onClose: () => void; onSave: (status: CallingFlagStatus, remarks: string) => void; canReview: boolean; onOpenCall: (call: CallRecord) => void }) {

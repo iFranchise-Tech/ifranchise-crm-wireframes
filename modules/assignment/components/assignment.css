@@ -55,6 +55,8 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-record-table tbody tr:hover, .assignment-history-table tbody tr:hover { background: var(--color-background-primary-hover); }
 .assignment-record-table th:first-child, .assignment-record-table td:first-child { width: 40px; }
 .assignment-record-table .assignment-column-opportunity { min-width: 205px; }
+.assignment-frozen-column { position: sticky; inset-inline-start: 0; z-index: 2; background: var(--color-background-primary-default); box-shadow: 1px 0 var(--color-separator-border); }
+.assignment-record-table thead .assignment-frozen-column { z-index: 3; background: var(--color-background-secondary-default); }
 .assignment-record-table .assignment-column-source { min-width: 100px; }
 .assignment-record-table .assignment-column-category { min-width: 120px; }
 .assignment-record-table .assignment-column-owner { min-width: 150px; }
@@ -503,6 +505,15 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-history-table th.assignment-history-column-newOwner,
 .assignment-history-table th.assignment-history-column-dateTime { text-align: start; }
 
+.assignment-view-toolbar { display: flex; min-width: 0; flex: none; align-items: stretch; gap: 12px; border-bottom: 1px solid var(--color-separator-border); }
+.assignment-view-toolbar .assignment-tabs { min-width: 0; flex: 1; border-bottom: 0; }
+.assignment-view-actions { display: flex; flex: none; align-items: center; gap: 8px; padding-bottom: 6px; }
+.assignment-view-actions > button { min-width: 40px; min-height: 40px; }
+.assignment-overview { display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.assignment-overview > div { display: flex; min-width: 0; flex-direction: column; gap: 6px; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); padding: 14px 16px; }
+.assignment-overview > div > span { overflow: hidden; color: var(--color-text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-overview > div > strong { color: var(--color-text-primary); font-size: 22px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+
 
 /* The available workspace width follows the main sidebar, not the viewport. */
 .assignment-toolbar { display: grid; min-width: 0; flex: none; align-items: center; gap: 8px; border-bottom: 1px solid var(--color-separator-border); padding: 12px; }
@@ -529,6 +540,10 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
   .assignment-toolbar-actions > button { padding-inline: 8px; }
 }
 @container assignment-workspace (max-width: 760px) {
+  .assignment-view-toolbar { gap: 8px; }
+  .assignment-view-actions { gap: 4px; padding-bottom: 4px; }
+  .assignment-view-actions > button { min-width: 36px; min-height: 36px; }
+  .assignment-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .assignment-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .assignment-toolbar > .assignment-search-field,
   .assignment-toolbar > .assignment-toolbar-actions,

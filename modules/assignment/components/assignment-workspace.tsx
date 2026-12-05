@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Fragment } from "react";
-import { RiAdvertisementLine, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine, RiCalendarLine, RiCheckboxCircleFill, RiCheckboxCircleLine, RiFacebookLine, RiFilter3Line, RiGlobalLine, RiGoogleLine, RiGroupLine, RiInformationLine, RiInstagramLine, RiLayoutColumnLine, RiLogoutBoxRLine, RiMailLine, RiPhoneLine, RiQuestionLine, RiStarFill, RiStarLine, RiStore2Line, RiUserLine } from "@remixicon/react";
+import { RiAdvertisementLine, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine, RiBarChartBoxLine, RiCalendarLine, RiCheckboxCircleFill, RiCheckboxCircleLine, RiFacebookLine, RiFilter3Line, RiGlobalLine, RiGoogleLine, RiGroupLine, RiInformationLine, RiInstagramLine, RiLayoutColumnLine, RiLogoutBoxRLine, RiMailLine, RiMore2Fill, RiPhoneLine, RiQuestionLine, RiStarFill, RiStarLine, RiStore2Line, RiUserLine } from "@remixicon/react";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { Button } from "@/components/base/buttons/button";
@@ -16,9 +16,10 @@ import { SearchField } from "@/components/base/search-field/search-field";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { TableSelectionCheckbox } from "@/components/base/table/table-selection-checkbox";
+import { ColumnOptions, type ColumnSortDirection } from "@/components/base/table/column-options";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { ColumnManagerModal } from "@/modules/screen-library/components/column-manager-modal";
-import { activeCrmProfiles, readActiveCrmRole, readTableColumns, saveActiveCrmRole, saveOrganizationTableColumns, savePersonalTableColumns, type ActiveCrmProfile } from "@/modules/screen-library/lib/table-columns";
+import { readActiveCrmRole, readTableColumns, saveOrganizationTableColumns, savePersonalTableColumns, type ActiveCrmProfile } from "@/modules/screen-library/lib/table-columns";
 import { sourceLeads } from "@/modules/leads/data";
 import { AdvancedLeadFilters, type LeadAdvancedFilters, type LeadFilterField } from "@/modules/leads/components/advanced-lead-filters";
 import { initialUsers } from "@/modules/users-roles/data";
@@ -48,6 +49,8 @@ type HistoryItem = {
   assignmentReason: string;
   assignmentType: AssignmentType;
 };
+function shiftColumns(ids: string[], id: string, direction: -1 | 1) { const from = ids.indexOf(id), to = from + direction; if (from < 0 || to < 0 || to >= ids.length) return ids; const next = [...ids]; [next[from], next[to]] = [next[to], next[from]]; return next; }
+function moveColumnsToEdge(ids: string[], id: string, edge: "start" | "end") { const next = ids.filter(column => column !== id); next.splice(edge === "start" ? 0 : next.length, 0, id); return next; }
 
 const managers = initialUsers.filter(user => user.roleId === "manager" && user.status === "Active").map(user => user.name);
 const bdas = initialUsers.filter(user => user.roleId === "bda" && user.status === "Active").map(user => user.name);
@@ -278,8 +281,11 @@ export function AssignmentWorkspace() {
   const favouritesCount = leadSet.filter(lead => favouriteIds.has(lead.code)).length;
   const [columnManagerOpen, setColumnManagerOpen] = useState(false);
   const [columnIds, setColumnIds] = useState<string[]>([]);
+  const [columnSort, setColumnSort] = useState<{ id: string; direction: Exclude<ColumnSortDirection, null> } | null>(null);
+  const [frozenColumn, setFrozenColumn] = useState<string | null>(null);
   const [historyColumnIds, setHistoryColumnIds] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const [showOverview, setShowOverview] = useState(false);
 
   const assignmentColumnScope = "assignment:assign-leads";
   const historyColumnScope = "assignment:history";
@@ -314,10 +320,20 @@ export function AssignmentWorkspace() {
   ], [history]);
 
   useEffect(() => {
-    const profile = readActiveCrmRole();
-    setActiveProfile(profile);
-    setColumnIds(readTableColumns(assignmentColumnScope, profile.id, assignmentAvailableColumns, ["opportunity"], assignmentDefaultIds));
-    setHistoryColumnIds(readTableColumns(historyColumnScope, profile.id, assignmentHistoryColumns, ["opportunityId"], historyDefaultIds));
+    const syncProfile = () => {
+      const profile = readActiveCrmRole();
+      setActiveProfile(profile);
+      setSelectedId(null);
+      setChecked([]);
+      setPage(1);
+    };
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
   }, []);
 
   useEffect(() => {
@@ -388,7 +404,11 @@ export function AssignmentWorkspace() {
       && inAssignmentDateRange
       && (!favouritesOnly || favouriteIds.has(lead.code));
   });
-  const filteredLeads = matchingLeads.filter(lead => !advancedFilters || matchesAssignmentRules(lead, assignments[lead.id], advancedFilters));
+  const filteredLeads = matchingLeads.filter(lead => !advancedFilters || matchesAssignmentRules(lead, assignments[lead.id], advancedFilters)).sort((a, b) => {
+    if (!columnSort) return 0;
+    const read = (lead: Lead) => columnSort.id === "opportunity" ? lead.name : columnSort.id === "source" ? lead.source : columnSort.id === "owner" ? ownerLabel(assignments[lead.id]) : columnSort.id === "stage" ? assignments[lead.id]?.stage ?? "Central Allocation" : String((lead as unknown as Record<string, unknown>)[columnSort.id] ?? "");
+    return read(a).localeCompare(read(b), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1);
+  });
   const dateCutoff = historyDateFilter === "Last 7 days" || historyDateFilter === "Last 30 days"
     ? new Date(Date.now() - (historyDateFilter === "Last 7 days" ? 7 : 30) * 24 * 60 * 60 * 1000)
     : null;
@@ -403,7 +423,11 @@ export function AssignmentWorkspace() {
       && (historyAssignedByFilter === "All assigners" || item.assignedBy === historyAssignedByFilter)
       && inDateRange;
   }) : [];
-  const filteredHistory = matchingHistory.filter(item => !historyAdvancedFilters || matchesHistoryRules(item, historyAdvancedFilters));
+  const filteredHistory = matchingHistory.filter(item => !historyAdvancedFilters || matchesHistoryRules(item, historyAdvancedFilters)).sort((a, b) => {
+    if (!columnSort || tab !== "Assignment History") return 0;
+    const read = (item: HistoryItem) => String((item as unknown as Record<string, unknown>)[columnSort.id] ?? "");
+    return read(a).localeCompare(read(b), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1);
+  });
   const pageSize = 10;
   const pages = Math.max(1, Math.ceil((tab === "Assign Leads" ? filteredLeads.length : filteredHistory.length) / pageSize));
   const currentPage = Math.min(page, pages);
@@ -412,6 +436,19 @@ export function AssignmentWorkspace() {
   const visibleCount = tab === "Assign Leads" ? filteredLeads.length : filteredHistory.length;
   const advancedFilterCount = advancedFilters ? advancedFilters.rules.filter(rule => rule.value || ["is empty", "is not empty"].includes(rule.operator)).length : 0;
   const historyAdvancedFilterCount = historyAdvancedFilters ? historyAdvancedFilters.rules.filter(rule => rule.value || ["is empty", "is not empty"].includes(rule.operator)).length : 0;
+  const assignmentActiveFilterCount = advancedFilterCount + Number(Boolean(search.trim())) + Number(stageFilter !== "All stages") + Number(sourceFilter !== "All sources") + Number(categoryFilter !== "All categories") + Number(assignmentDateFilter !== "All dates");
+  const historyActiveFilterCount = historyAdvancedFilterCount + Number(Boolean(historySearch.trim())) + Number(historyTypeFilter !== "All types") + Number(historyAssignedByFilter !== "All assigners") + Number(historyDateFilter !== "All dates");
+  const overviewMetrics = tab === "Assign Leads" ? [
+    { label: "Total enquiries", value: leadSet.length },
+    { label: "Awaiting assignment", value: leadSet.filter(lead => (assignments[lead.id]?.stage ?? "Central Allocation") === "Central Allocation").length },
+    { label: "With reporting managers", value: leadSet.filter(lead => assignments[lead.id]?.stage === "Reporting Manager").length },
+    { label: "Assigned to BDAs", value: leadSet.filter(lead => assignments[lead.id]?.stage === "BDA Assignment").length },
+  ] : [
+    { label: "History records", value: history.length },
+    { label: "Initial assignments", value: history.filter(item => item.assignmentType === "Initial Assignment").length },
+    { label: "Reassignments", value: history.filter(item => item.assignmentType === "Reassignment").length },
+    { label: "Transfers", value: history.filter(item => item.assignmentType === "Transfer").length },
+  ];
   const visibleAssignmentColumns = columnIds.length ? columnIds : assignmentDefaultIds;
   const tableColumns = [
     { id: "select", name: "" },
@@ -492,50 +529,41 @@ export function AssignmentWorkspace() {
   const assignmentNavigation = <nav className="review-navigation assignment-nav" aria-label="Lead assignment navigation"><button type="button" className="review-overview-link is-active" onClick={() => { setTab("Assign Leads"); setPage(1); }}><RiLayoutColumnLine aria-hidden="true" />Lead Assignment</button></nav>;
 
   return <ReviewShell className="assignment-shell" moduleName="Lead Assignment" icon="user" subtitle="Assignments & history" overviewHref="/library/modules/assignment" title={tab} navigation={assignmentNavigation} sidebarFooter={<div className="assignment-sidebar-spacer" aria-hidden="true" />} controls={<div className="assignment-header-meta"><Dropdown>
-    <DropdownTrigger className="assignment-profile-trigger" aria-label={`Switch profile, current profile ${activeProfile.name}`}>
-      <span className="assignment-user-avatar">{personInitials(activeProfile.name)}</span><span className="assignment-profile-name">{activeProfile.name}</span><RiArrowDownSLine aria-hidden="true" />
-    </DropdownTrigger>
-    <DropdownPopover aria-label="Switch profile" placement="bottom end" className="assignment-profile-popover w-[280px]">
-      {activeCrmProfiles.map(profile => <DropdownItem key={profile.id} selected={profile.id === activeProfile.id} onSelect={() => { setActiveProfile(profile); saveActiveCrmRole(profile); setSelectedId(null); setChecked([]); setPage(1); }}>
-        <Avatar size="sm" src={portraitFor(profile.name)} initials={personInitials(profile.name)} alt="" />
-        <span className="min-w-0"><span className="block truncate">{profile.label ?? profile.name}</span><span className="block text-caption-1-regular text-text-tertiary">{profile.title}</span></span>
-      </DropdownItem>)}
-      <DropdownDivider />
+    <DropdownTrigger className="assignment-header-menu-trigger" aria-label="Lead assignment options"><RiMore2Fill aria-hidden="true" /></DropdownTrigger>
+    <DropdownPopover aria-label="Lead assignment options" placement="bottom end" className="assignment-profile-popover w-[220px]">
       <DropdownItem onSelect={() => { window.location.href = "/library"; }}><RiQuestionLine />Help &amp; guides</DropdownItem>
       <DropdownDivider />
       <DropdownItem className="assignment-profile-logout" onSelect={() => { window.location.href = "/sign-in"; }}><RiLogoutBoxRLine />Sign out</DropdownItem>
     </DropdownPopover>
   </Dropdown></div>}>
       <div className="assignment-content">
-        <div className="assignment-tabs" role="tablist" aria-label="Assignment views">
-          {tabItems.map(label => <button key={label} role="tab" aria-selected={tab === label} className={tab === label ? "is-active" : ""} onClick={() => { setTab(label); setPage(1); }}>{label}</button>)}
+        <div className="assignment-view-toolbar">
+          <div className="assignment-tabs" role="tablist" aria-label="Assignment views">
+            {tabItems.map(label => <button key={label} role="tab" aria-selected={tab === label} className={tab === label ? "is-active" : ""} onClick={() => { setTab(label); setPage(1); }}>{label}</button>)}
+          </div>
+          <div className="assignment-view-actions" aria-label="Assignment view actions">
+            <IconButton size="small" icon={RiBarChartBoxLine} aria-label="Quick overview" title="Quick overview" aria-expanded={showOverview} aria-controls="assignment-quick-overview" className={cx(showOverview && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setShowOverview(value => !value)} />
+            <IconButton size="small" icon={RiFilter3Line} aria-label={tab === "Assign Leads" ? (assignmentActiveFilterCount ? `Filters, ${assignmentActiveFilterCount} active` : "Filters") : (historyActiveFilterCount ? `Filters, ${historyActiveFilterCount} active` : "Filters")} title={tab === "Assign Leads" ? (assignmentActiveFilterCount ? `Filters · ${assignmentActiveFilterCount} active` : "Filters") : (historyActiveFilterCount ? `Filters · ${historyActiveFilterCount} active` : "Filters")} aria-expanded={tab === "Assign Leads" ? advancedFiltersOpen : historyAdvancedFiltersOpen} onClick={() => { if (tab === "Assign Leads") { setAdvancedFiltersOpen(value => !value); setHistoryAdvancedFiltersOpen(false); } else { setHistoryAdvancedFiltersOpen(value => !value); setAdvancedFiltersOpen(false); } }} className={cx(((tab === "Assign Leads" && advancedFiltersOpen) || (tab === "Assignment History" && historyAdvancedFiltersOpen) || (tab === "Assign Leads" ? assignmentActiveFilterCount : historyActiveFilterCount) > 0) && "border-accent-600 bg-accent-50 text-accent-700")} />
+            <IconButton size="small" icon={RiLayoutColumnLine} aria-label="Customize columns" title="Customize columns" onClick={() => setColumnManagerOpen(true)} />
+          </div>
         </div>
+
+        {showOverview && <section id="assignment-quick-overview" className="assignment-overview" aria-label="Quick overview">{overviewMetrics.map(metric => <div key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong></div>)}</section>}
 
         {tab === "Assign Leads" ? <section className="assignment-table-panel">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-separator-border px-3 py-2">
             <Button size="small" variant={favouritesOnly ? "ghost" : "primary"} aria-pressed={!favouritesOnly} onClick={() => { setFavouritesOnly(false); setChecked([]); setPage(1); }}>All enquiries</Button>
             <Button className="assignment-favourites-list-button" size="small" variant={favouritesOnly ? "primary" : "ghost"} leadingIcon={favouritesOnly ? RiStarFill : RiStarLine} aria-pressed={favouritesOnly} onClick={() => { setFavouritesOnly(true); setChecked([]); setPage(1); }}>Favourites ({favouritesCount})</Button>
           </div>
-          <div className="assignment-toolbar assignment-leads-toolbar">
-            <SearchField aria-label="Search enquiries by name, phone, email or enquiry ID" placeholder="Search enquiries" value={search} onChange={value => { setSearch(value); setPage(1); }} className="assignment-search-field" fieldClassName="bg-background-primary-default" />
-            <Select aria-label="Filter by assignment stage" selectedKey={stageFilter} onSelectionChange={key => { setStageFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All stages" id="All stages">All stages</SelectItem>{stages.map(stage => <SelectItem key={stage} id={stage}>{stage}</SelectItem>)}</Select>
-            <Select aria-label="Filter by lead source" selectedKey={sourceFilter} onSelectionChange={key => { setSourceFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All sources" id="All sources">All sources</SelectItem>{Array.from(new Set(leadSet.map(lead => lead.source))).map(source => <SelectItem key={source} id={source}>{source}</SelectItem>)}</Select>
-            <Select aria-label="Filter by enquiry category" selectedKey={categoryFilter} onSelectionChange={key => { setCategoryFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All categories" id="All categories">All categories</SelectItem>{Array.from(new Set(leadSet.map(lead => lead.category))).map(category => <SelectItem key={category} id={category}>{category}</SelectItem>)}</Select>
-            <Select aria-label="Filter enquiries by date" selectedKey={assignmentDateFilter} onSelectionChange={key => { setAssignmentDateFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter assignment-leads-date-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All dates" id="All dates">All dates</SelectItem>{["Last 7 days", "Last 30 days", "This month"].map(range => <SelectItem key={range} id={range}>{range}</SelectItem>)}</Select>
-            <div className="assignment-toolbar-actions">
-              <Button size="small" aria-label={advancedFilterCount ? `Advanced filters, ${advancedFilterCount} applied` : "Advanced filters"} aria-expanded={advancedFiltersOpen} aria-controls="assignment-advanced-filters" title="Advanced filters" variant={advancedFiltersOpen || advancedFilterCount > 0 ? "primary" : "secondary"} leadingIcon={RiFilter3Line} onClick={() => setAdvancedFiltersOpen(current => !current)}><span className="assignment-toolbar-action-label">{advancedFilterCount ? `Filters (${advancedFilterCount})` : "Advanced filters"}</span></Button>
-              <Button size="small" variant="secondary" leadingIcon={RiLayoutColumnLine} aria-label="Customize columns" title="Customize columns" onClick={() => setColumnManagerOpen(true)}><span className="assignment-toolbar-action-label">Customize columns</span></Button>
-            </div>
-          </div>
-          <div className={cx("assignment-list-body", advancedFiltersOpen && "has-advanced-filters")}>
+          <div className="assignment-list-body">
           <div className="assignment-list-main">
           {checked.length > 0 ? <div className="assignment-bulk-row"><span>{checked.length} selected</span><Button size="small" leadingIcon={RiArrowRightLine} onClick={() => { const lead = leadSet.find(item => item.id === checked[0]); if (lead) openAssignment(lead); }}>Assign selected</Button><Button size="small" variant="ghost" onClick={() => setChecked([])}>Clear selection</Button></div> : null}
           <div className="assignment-table-scroll">
             <Table key={`assignment:${visibleAssignmentColumns.join(",")}`} aria-label="Enquiries for assignment" size="sm" className="assignment-record-table" containerClassName="assignment-table-overflow" onRowAction={key => { const lead = leadSet.find(item => item.id === String(key)); if (lead) openAssignment(lead); }}>
-              <TableHeader columns={tableColumns}>{column => <TableColumn className={cx(`assignment-column-${column.id}`, (column.id === "owner" || column.id === "stage") && "assignment-centered-header")} aria-label={column.id === "favourite" ? "Favourite" : undefined} isRowHeader={"isRowHeader" in column ? column.isRowHeader : false}>{column.id === "select" ? <TableSelectionCheckbox label="Select all enquiries" isSelected={leadRows.length > 0 && leadRows.every(lead => checked.includes(lead.id))} onChange={isSelected => setChecked(current => isSelected ? [...new Set([...current, ...leadRows.map(lead => lead.id)])] : current.filter(id => !leadRows.some(lead => lead.id === id)))} /> : column.id === "favourite" ? <RiStarLine className="size-4" aria-hidden /> : column.name}</TableColumn>}</TableHeader>
+              <TableHeader columns={tableColumns}>{column => <TableColumn textValue={column.name} className={cx(`assignment-column-${column.id}`, (column.id === "owner" || column.id === "stage") && "assignment-centered-header", frozenColumn === column.id && "assignment-frozen-column")} aria-label={column.id === "favourite" ? "Favourite" : undefined} isRowHeader={"isRowHeader" in column ? column.isRowHeader : false}>{column.id === "select" ? <TableSelectionCheckbox label="Select all enquiries" isSelected={leadRows.length > 0 && leadRows.every(lead => checked.includes(lead.id))} onChange={isSelected => setChecked(current => isSelected ? [...new Set([...current, ...leadRows.map(lead => lead.id)])] : current.filter(id => !leadRows.some(lead => lead.id === id)))} /> : column.id === "favourite" ? <RiStarLine className="size-4" aria-hidden /> : <ColumnOptions label={column.name} sort={columnSort?.id === column.id ? columnSort.direction : null} frozen={frozenColumn === column.id} canHide={column.id !== "opportunity"} canMoveLeft={visibleAssignmentColumns.indexOf(column.id) > 0} canMoveRight={visibleAssignmentColumns.indexOf(column.id) < visibleAssignmentColumns.length - 1} onSort={direction => setColumnSort(direction ? { id: column.id, direction } : null)} onToggleFreeze={() => { if (frozenColumn === column.id) setFrozenColumn(null); else { setFrozenColumn(column.id); setColumnIds(current => moveColumnsToEdge(current, column.id, "start")); } }} onMoveLeft={() => setColumnIds(current => shiftColumns(current, column.id, -1))} onMoveRight={() => setColumnIds(current => shiftColumns(current, column.id, 1))} canMoveToStart={visibleAssignmentColumns.indexOf(column.id) > 0} canMoveToEnd={visibleAssignmentColumns.indexOf(column.id) < visibleAssignmentColumns.length - 1} onMoveToStart={() => setColumnIds(current => moveColumnsToEdge(current, column.id, "start"))} onMoveToEnd={() => setColumnIds(current => moveColumnsToEdge(current, column.id, "end"))} onHide={() => { if (column.id !== "opportunity" && visibleAssignmentColumns.length > 1) setColumnIds(current => current.filter(id => id !== column.id)); }} />}</TableColumn>}</TableHeader>
               <TableBody items={leadRows.map(lead => ({ ...lead, __selected: checked.includes(lead.id) }))} dependencies={[favouriteIds, assignments]}>
                 {lead => <TableRow columns={tableColumns} dependencies={[lead, favouriteIds.has(lead.code), assignments[lead.id]]} className="assignment-record-row cursor-pointer outline-none">
-                  {column => <TableCell className={cx(`assignment-column-${column.id}`, (column.id === "owner" || column.id === "stage") && "assignment-centered-cell")}>
+                  {column => <TableCell className={cx(`assignment-column-${column.id}`, (column.id === "owner" || column.id === "stage") && "assignment-centered-cell", frozenColumn === column.id && "assignment-frozen-column")}>
                     {column.id === "select" && <TableSelectionCheckbox label={`Select ${lead.name}`} isSelected={lead.__selected === true} onChange={isSelected => setChecked(current => isSelected ? [...new Set([...current, lead.id])] : current.filter(id => id !== lead.id))} />}
                     {column.id === "favourite" && <IconButton size="small" icon={favouriteIds.has(lead.code) ? RiStarFill : RiStarLine} aria-label={`${favouriteIds.has(lead.code) ? "Remove" : "Add"} ${lead.name} ${favouriteIds.has(lead.code) ? "from" : "to"} favourites`} aria-pressed={favouriteIds.has(lead.code)} title={favouriteIds.has(lead.code) ? "Remove from favourites" : "Add to favourites"} className="assignment-favourite-button border-0 bg-transparent text-foreground-icon-secondary shadow-none" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleFavourite(lead.code); }} />}
                     {column.id === "opportunity" && <span className="assignment-opportunity"><strong>{lead.name}</strong><small>{lead.code}</small></span>}
@@ -558,22 +586,12 @@ export function AssignmentWorkspace() {
           </div>
           <div className="assignment-pager"><span>Showing {visibleCount ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, visibleCount)} of {visibleCount} enquiries</span><div><button aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><RiArrowLeftSLine /></button><span>Page {currentPage} of {pages}</span><button aria-label="Next page" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}><RiArrowRightSLine /></button></div></div>
           </div>
-          {advancedFiltersOpen && <AdvancedLeadFilters id="assignment-advanced-filters" className="assignment-advanced-filter-panel" fields={advancedFilterFields} scope="assignment:opportunities" userId={activeProfile.id} resultCount={filteredLeads.length} countFor={filters => matchingLeads.filter(lead => matchesAssignmentRules(lead, assignments[lead.id], filters)).length} activeFilterCount={advancedFilterCount} initialFilters={advancedFilters ?? emptyAssignmentFilters} onApply={filters => { setAdvancedFilters(filters); setPage(1); }} onClear={() => { setAdvancedFilters(null); setPage(1); }} onClose={() => setAdvancedFiltersOpen(false)} title="Filter enquiries by" description="Build and save an assignment view." recordLabel="enquiries" searchPlaceholder="Find a field" />}
           </div>
+          {advancedFiltersOpen && <AdvancedLeadFilters id="assignment-advanced-filters" className="assignment-advanced-filter-panel" fields={advancedFilterFields} scope="assignment:opportunities" userId={activeProfile.id} resultCount={filteredLeads.length} countFor={filters => matchingLeads.filter(lead => matchesAssignmentRules(lead, assignments[lead.id], filters)).length} activeFilterCount={assignmentActiveFilterCount} initialFilters={advancedFilters ?? emptyAssignmentFilters} onApply={filters => { setAdvancedFilters(filters); setPage(1); }} onClear={() => { setAdvancedFilters(null); setSearch(""); setStageFilter("All stages"); setSourceFilter("All sources"); setCategoryFilter("All categories"); setAssignmentDateFilter("All dates"); setFavouritesOnly(false); setPage(1); }} onClose={() => setAdvancedFiltersOpen(false)} title="Filters" description="Search enquiries and narrow the assignment list." recordLabel="enquiries" searchPlaceholder="Find a field" contextFilters={<div className="ld-filter-context-grid"><label className="ld-filter-context-field ld-filter-context-wide"><span>Search enquiries</span><SearchField aria-label="Search enquiries by name, phone, email or enquiry ID" placeholder="Name, ID, phone or email" value={search} onChange={value => { setSearch(value); setPage(1); }} className="w-full" fieldClassName="border border-border-button-default bg-background-primary-default" /></label><label className="ld-filter-context-field"><span>Assignment stage</span><Select aria-label="Filter by assignment stage" selectedKey={stageFilter} onSelectionChange={key => { setStageFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All stages">All stages</SelectItem>{stages.map(stage => <SelectItem key={stage} id={stage}>{stage}</SelectItem>)}</Select></label><label className="ld-filter-context-field"><span>Lead source</span><Select aria-label="Filter by lead source" selectedKey={sourceFilter} onSelectionChange={key => { setSourceFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All sources">All sources</SelectItem>{Array.from(new Set(leadSet.map(lead => lead.source))).map(source => <SelectItem key={source} id={source}>{source}</SelectItem>)}</Select></label><label className="ld-filter-context-field"><span>Enquiry category</span><Select aria-label="Filter by enquiry category" selectedKey={categoryFilter} onSelectionChange={key => { setCategoryFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All categories">All categories</SelectItem>{Array.from(new Set(leadSet.map(lead => lead.category))).map(category => <SelectItem key={category} id={category}>{category}</SelectItem>)}</Select></label><label className="ld-filter-context-field"><span>Created date</span><Select aria-label="Filter enquiries by date" selectedKey={assignmentDateFilter} onSelectionChange={key => { setAssignmentDateFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All dates">All dates</SelectItem>{["Last 7 days", "Last 30 days", "This month"].map(range => <SelectItem key={range} id={range}>{range}</SelectItem>)}</Select></label></div>} />}
         </section> : <section className="assignment-table-panel assignment-history-panel">
-          <div className="assignment-toolbar assignment-history-toolbar">
-            <SearchField aria-label="Search assignment history" placeholder="Search assignment history" value={historySearch} onChange={value => { setHistorySearch(value); setPage(1); }} className="assignment-search-field" fieldClassName="bg-background-primary-default" />
-            <Select aria-label="Filter by assignment type" selectedKey={historyTypeFilter} onSelectionChange={key => { setHistoryTypeFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter assignment-history-type-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All types" id="All types">All types</SelectItem>{["Initial Assignment", "Reassignment", "Transfer"].map(type => <SelectItem key={type} id={type}>{type}</SelectItem>)}</Select>
-            <Select aria-label="Filter by who made the assignment" selectedKey={historyAssignedByFilter} onSelectionChange={key => { setHistoryAssignedByFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter assignment-history-assigned-by-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All assigners" id="All assigners">All assigners</SelectItem>{Array.from(new Set(history.map(item => item.assignedBy))).map(name => <SelectItem key={name} id={name}>{name}</SelectItem>)}</Select>
-            <Select aria-label="Filter assignment history by date" selectedKey={historyDateFilter} onSelectionChange={key => { setHistoryDateFilter(String(key)); setPage(1); }} size="sm" className="assignment-filter assignment-history-date-filter" triggerClassName="w-full" popoverClassName="w-max min-w-(--trigger-width) max-w-[calc(100vw-32px)] assignment-option-menu"><SelectItem key="All dates" id="All dates">All dates</SelectItem>{["Last 7 days", "Last 30 days", "This month"].map(range => <SelectItem key={range} id={range}>{range}</SelectItem>)}</Select>
-            <div className="assignment-toolbar-actions">
-              <Button size="small" aria-label={historyAdvancedFilterCount ? `Advanced filters, ${historyAdvancedFilterCount} applied` : "Advanced filters"} aria-expanded={historyAdvancedFiltersOpen} aria-controls="assignment-history-filters" title="Advanced filters" variant={historyAdvancedFiltersOpen || historyAdvancedFilterCount > 0 ? "primary" : "secondary"} leadingIcon={RiFilter3Line} onClick={() => setHistoryAdvancedFiltersOpen(current => !current)}><span className="assignment-toolbar-action-label">{historyAdvancedFilterCount ? `Filters (${historyAdvancedFilterCount})` : "Advanced filters"}</span></Button>
-              <Button size="small" variant="secondary" leadingIcon={RiLayoutColumnLine} aria-label="Customize columns" title="Customize columns" onClick={() => setColumnManagerOpen(true)}><span className="assignment-toolbar-action-label">Customize columns</span></Button>
-            </div>
-          </div>
-          <div className={cx("assignment-history-layout", historyAdvancedFiltersOpen && "has-advanced-filters")}>
+          <div className="assignment-history-layout">
             <div className="assignment-history-main">
-          <div className="assignment-table-scroll"><Table key={`assignment-history:${visibleHistoryColumns.join(",")}`} aria-label="Assignment history" size="sm" className="assignment-history-table" containerClassName="assignment-table-overflow"><TableHeader columns={visibleHistoryColumnDefs}>{column => <TableColumn className={`assignment-history-column-${column.id}`} isRowHeader={"isRowHeader" in column ? column.isRowHeader : false}>{column.name}</TableColumn>}</TableHeader><TableBody items={historyRows}>{item => <TableRow columns={visibleHistoryColumnDefs}>{column => <TableCell className={`assignment-history-column-${column.id}`}>
+          <div className="assignment-table-scroll"><Table key={`assignment-history:${visibleHistoryColumns.join(",")}`} aria-label="Assignment history" size="sm" className="assignment-history-table" containerClassName="assignment-table-overflow"><TableHeader columns={visibleHistoryColumnDefs}>{column => { const index = visibleHistoryColumns.indexOf(column.id); return <TableColumn textValue={column.name} className={cx(`assignment-history-column-${column.id}`, frozenColumn === column.id && "assignment-frozen-column")} isRowHeader={"isRowHeader" in column ? column.isRowHeader : false}><ColumnOptions label={column.name} sort={columnSort?.id === column.id ? columnSort.direction : null} frozen={frozenColumn === column.id} canHide={column.id !== "opportunityId"} canMoveLeft={index > 0} canMoveRight={index < visibleHistoryColumns.length - 1} canMoveToStart={index > 0} canMoveToEnd={index < visibleHistoryColumns.length - 1} onSort={direction => setColumnSort(direction ? { id: column.id, direction } : null)} onToggleFreeze={() => { if (frozenColumn === column.id) setFrozenColumn(null); else { setFrozenColumn(column.id); setHistoryColumnIds(current => moveColumnsToEdge(current, column.id, "start")); } }} onMoveLeft={() => setHistoryColumnIds(current => shiftColumns(current, column.id, -1))} onMoveRight={() => setHistoryColumnIds(current => shiftColumns(current, column.id, 1))} onMoveToStart={() => setHistoryColumnIds(current => moveColumnsToEdge(current, column.id, "start"))} onMoveToEnd={() => setHistoryColumnIds(current => moveColumnsToEdge(current, column.id, "end"))} onHide={() => { if (column.id !== "opportunityId" && visibleHistoryColumns.length > 1) setHistoryColumnIds(current => current.filter(id => id !== column.id)); }} /></TableColumn>; }}</TableHeader><TableBody items={historyRows}>{item => <TableRow columns={visibleHistoryColumnDefs}>{column => <TableCell className={cx(`assignment-history-column-${column.id}`, frozenColumn === column.id && "assignment-frozen-column")}>
             {column.id === "opportunityId" && <span className="assignment-history-id"><strong>{item.opportunityId}</strong><small>{item.leadId}</small></span>}
             {column.id === "assignmentType" && <Chip variant="caption" color={item.assignmentType === "Initial Assignment" ? "purple" : item.assignmentType === "Transfer" ? "blue" : "yellow"} className="assignment-stage-pill">{item.assignmentType}</Chip>}
             {column.id === "previousOwner" && <span className="assignment-history-owner"><strong>{historyOwnerParts(item.previousOwner).role}</strong><small>{historyOwnerParts(item.previousOwner).name}</small></span>}
@@ -586,8 +604,8 @@ export function AssignmentWorkspace() {
           </TableCell>}</TableRow>}</TableBody></Table>{historyRows.length === 0 ? <div className="assignment-empty-state">No assignment history matches these filters.</div> : null}</div>
           <div className="assignment-pager"><span>Showing {visibleCount ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, visibleCount)} of {visibleCount} records</span><div><button aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><RiArrowLeftSLine /></button><span>Page {currentPage} of {pages}</span><button aria-label="Next page" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}><RiArrowRightSLine /></button></div></div>
             </div>
-            {historyAdvancedFiltersOpen && <AdvancedLeadFilters id="assignment-history-filters" className="assignment-history-advanced-filter-panel" fields={historyAdvancedFilterFields} scope="assignment:history" userId={activeProfile.id} resultCount={filteredHistory.length} countFor={filters => matchingHistory.filter(item => matchesHistoryRules(item, filters)).length} activeFilterCount={historyAdvancedFilterCount} initialFilters={historyAdvancedFilters ?? emptyHistoryFilters} onApply={filters => { setHistoryAdvancedFilters(filters); setPage(1); }} onClear={() => { setHistoryAdvancedFilters(null); setPage(1); }} onClose={() => setHistoryAdvancedFiltersOpen(false)} title="Filter assignment history by" description="Combine owner, date, and assignment details." recordLabel="records" searchPlaceholder="Find a field" />}
           </div>
+          {historyAdvancedFiltersOpen && <AdvancedLeadFilters id="assignment-history-filters" className="assignment-history-advanced-filter-panel" fields={historyAdvancedFilterFields} scope="assignment:history" userId={activeProfile.id} resultCount={filteredHistory.length} countFor={filters => matchingHistory.filter(item => matchesHistoryRules(item, filters)).length} activeFilterCount={historyActiveFilterCount} initialFilters={historyAdvancedFilters ?? emptyHistoryFilters} onApply={filters => { setHistoryAdvancedFilters(filters); setPage(1); }} onClear={() => { setHistoryAdvancedFilters(null); setHistorySearch(""); setHistoryTypeFilter("All types"); setHistoryAssignedByFilter("All assigners"); setHistoryDateFilter("All dates"); setPage(1); }} onClose={() => setHistoryAdvancedFiltersOpen(false)} title="Filters" description="Search assignment history and narrow the records." recordLabel="records" searchPlaceholder="Find a field" contextFilters={<div className="ld-filter-context-grid"><label className="ld-filter-context-field ld-filter-context-wide"><span>Search assignment history</span><SearchField aria-label="Search assignment history" placeholder="Enquiry, owner or reason" value={historySearch} onChange={value => { setHistorySearch(value); setPage(1); }} className="w-full" fieldClassName="border border-border-button-default bg-background-primary-default" /></label><label className="ld-filter-context-field"><span>Assignment type</span><Select aria-label="Filter by assignment type" selectedKey={historyTypeFilter} onSelectionChange={key => { setHistoryTypeFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All types">All types</SelectItem>{["Initial Assignment", "Reassignment", "Transfer"].map(type => <SelectItem key={type} id={type}>{type}</SelectItem>)}</Select></label><label className="ld-filter-context-field"><span>Assigned by</span><Select aria-label="Filter by who made the assignment" selectedKey={historyAssignedByFilter} onSelectionChange={key => { setHistoryAssignedByFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All assigners">All assigners</SelectItem>{Array.from(new Set(history.map(item => item.assignedBy))).map(name => <SelectItem key={name} id={name}>{name}</SelectItem>)}</Select></label><label className="ld-filter-context-field ld-filter-context-wide"><span>Assignment date</span><Select aria-label="Filter assignment history by date" selectedKey={historyDateFilter} onSelectionChange={key => { setHistoryDateFilter(String(key)); setPage(1); }} size="sm" className="w-full" triggerClassName="w-full"><SelectItem id="All dates">All dates</SelectItem>{["Last 7 days", "Last 30 days", "This month"].map(range => <SelectItem key={range} id={range}>{range}</SelectItem>)}</Select></label></div>} />}
         </section>}
       </div>
     <Modal isOpen={Boolean(selected)} onOpenChange={open => { if (!open) { setSelectedId(null); setChecked([]); } }} size="wide" overlayClassName="assignment-drawer-overlay" className="assignment-confirm-dialog assignment-drawer-panel" aria-label={isBulkAssignment ? `Assign ${assignmentTargetLeads.length} selected opportunities` : "Assign opportunity"}>

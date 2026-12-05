@@ -1,5 +1,8 @@
 import type { IconName } from "@/modules/auth/components/icon";
 
+export const moduleCategories = ["All modules", "Sales & relationships", "Business operations", "Platform & governance"] as const;
+export type ModuleCategory = typeof moduleCategories[number];
+
 export type CrmModule = { id: string; name: string; icon: IconName; section: string; description: string; scope: string[]; category: "Sales & relationships" | "Business operations" | "Platform & governance" };
 
 // Scope follows CRM PRODUCT.pdf sections 02–17. Implemented workspaces replace the scope summary at their module route.

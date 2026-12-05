@@ -4,9 +4,72 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RiArrowDownSLine, RiSidebarFoldLine, RiSidebarUnfoldLine } from "@remixicon/react";
 import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
+import { Avatar } from "@/components/base/avatar/avatar";
+import { Dropdown, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { IconButton } from "@/components/base/buttons/icon-button";
+import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { BrandMark } from "@/components/layout/brand-mark";
 import { Icon, type IconName } from "@/modules/auth/components/icon";
+import { activeCrmProfiles, readActiveCrmRole, saveActiveCrmRole, type ActiveCrmProfile } from "@/modules/screen-library/lib/table-columns";
+
+const profileSwitcherRoles = [
+  { label: "Super Admin", initials: "SA", profileId: "ceo", title: "Superadmin" },
+  { label: "CEO", initials: "C", profileId: "sumanth", title: "CEO" },
+  { label: "MIS", initials: "M", profileId: "hr", title: "MIS / Operations" },
+  { label: "Reporting Manager", initials: "RM", profileId: "shakshay", title: "Reporting Manager" },
+  { label: "BDA / Sales Employee", initials: "AS", profileId: "sales", title: "BDA / Sales Employee" },
+  { label: "Marketing", initials: "M", profileId: "swetha", title: "Marketing" },
+  { label: "Finance", initials: "F", profileId: "shiwali", title: "Finance" },
+  { label: "Brand User", initials: "BU", profileId: "assignment-coordinator", title: "Brand User" },
+] as const;
+type ProfileSwitcherRole = (typeof profileSwitcherRoles)[number];
+
+function CrmProfileSwitcher() {
+  const [profile, setProfile] = useState<ProfileSwitcherRole>(profileSwitcherRoles[0]);
+  const roleMenuFade = useScrollFade();
+
+  useEffect(() => {
+    const syncProfile = () => {
+      const active = readActiveCrmRole();
+      const selected = profileSwitcherRoles.find(item => item.label === active.label)
+        ?? profileSwitcherRoles.find(item => item.profileId === active.id)
+        ?? profileSwitcherRoles[0];
+      setProfile(selected);
+    };
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
+  }, []);
+
+  return <Dropdown>
+    <DropdownTrigger className="review-profile-trigger" aria-label={`Switch role, current role ${profile.label}`}>
+      <Avatar size="sm" initials={profile.initials} alt="" />
+      <span className="review-profile-copy"><strong>{profile.label}</strong></span>
+      <RiArrowDownSLine aria-hidden="true" className="size-4 shrink-0 text-text-secondary" />
+    </DropdownTrigger>
+    <DropdownPopover aria-label="Preview role" placement="bottom end" className="role-switcher-popover w-[260px]" dialogClassName="role-switcher-dialog">
+      <div className="relative min-h-0">
+        <div className="role-switcher-options" onScroll={roleMenuFade.onScroll}>
+          {profileSwitcherRoles.map(item => <DropdownItem key={item.label} className="role-switcher-option" onSelect={() => {
+            const backingProfile: ActiveCrmProfile | undefined = activeCrmProfiles.find(candidate => candidate.id === item.profileId);
+            if (!backingProfile) return;
+            const selection = { ...backingProfile, title: item.title, label: item.label };
+            setProfile(item);
+            saveActiveCrmRole(selection);
+          }}>
+            <Avatar size="sm" initials={item.initials} alt="" />
+            <span className="min-w-0 truncate text-body-medium text-text-primary">{item.label}</span>
+          </DropdownItem>)}
+        </div>
+        <ScrollFade progress={roleMenuFade.progress} />
+      </div>
+    </DropdownPopover>
+  </Dropdown>;
+}
 
 type ReviewShellProps = {
   moduleName: string;
@@ -67,11 +130,11 @@ export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, n
     <main className="review-workspace">
       <header className="review-toolbar">
         <button className="icon-button review-menu-button" aria-label="Browse module navigation" onClick={() => dialog.current?.showModal()}><Icon name="menu" /></button>
-        {headerTitleOnly ? <div className="review-breadcrumb fin-header-title"><span><Icon name={icon} /></span><h1 className="review-breadcrumb-title">{moduleName}</h1></div> : <Breadcrumb className="review-breadcrumb" aria-label="Breadcrumb">
+        {headerTitleOnly ? <div className="review-breadcrumb fin-header-title min-w-0 flex-1"><span><Icon name={icon} /></span><h1 className="review-breadcrumb-title">{moduleName}</h1></div> : <Breadcrumb className="review-breadcrumb min-w-0 flex-1" aria-label="Breadcrumb">
           <BreadcrumbItem href={overviewHref}>{moduleName}</BreadcrumbItem>
           <BreadcrumbItem current><h1 className="review-breadcrumb-title">{title}</h1></BreadcrumbItem>
         </Breadcrumb>}
-        {controls}
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-3 pe-2">{controls}<CrmProfileSwitcher /></div>
       </header>
       {children}
     </main>

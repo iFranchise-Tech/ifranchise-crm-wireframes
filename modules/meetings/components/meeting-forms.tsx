@@ -34,12 +34,12 @@ function suggestedMeetingStart(date: string) {
   const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   return fromIst(selectedDate, time);
 }
-export function FormDialog({ title, description, children, error, submit, submitLabel, onClose, wide = false, cancelLabel = "Cancel" }: { title: string; description?: string; children: ReactNode; error: string; submit: (event: FormEvent) => void; submitLabel: string; onClose: () => void; wide?: boolean; cancelLabel?: string }) {
+export function FormDialog({ title, description, children, error, submit, submitLabel, onClose, wide = false, cancelLabel = "Cancel", submitDisabled = false }: { title: string; description?: string; children: ReactNode; error: string; submit: (event: FormEvent) => void; submitLabel: string; onClose: () => void; wide?: boolean; cancelLabel?: string; submitDisabled?: boolean }) {
   return <Modal isOpen onOpenChange={open => { if (!open) onClose(); }} size={wide ? "xl" : "lg"}>
     <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
       <ModalHeader title={title} description={description} />
       <ModalBody><div className="flex flex-col gap-5">{children}{error && <p role="alert" className="text-body-2-medium text-text-error-primary">{error}</p>}</div></ModalBody>
-      <ModalFooter><Button variant="secondary" onClick={onClose}>{cancelLabel}</Button><Button type="submit">{submitLabel}</Button></ModalFooter>
+      <ModalFooter><Button variant="secondary" onClick={onClose}>{cancelLabel}</Button><Button type="submit" disabled={submitDisabled}>{submitLabel}</Button></ModalFooter>
     </form>
   </Modal>;
 }
@@ -69,19 +69,22 @@ export function FollowUpForm({ state, profile, record, source, onClose, onSaved 
     event.preventDefault(); setError("");
     try { let id = ""; updateMeetings(current => { const next = createFollowUp(record ? withCustomer(current, record) : current, profile, draft); id = next.followUps[0].id; return next; }); onSaved?.(id); onClose(); } catch (failure) { setError((failure as Error).message); }
   }
-  return <FormDialog title="Create follow-up" description="Turn a customer interaction into a clear next action. All times are in India Standard Time." submit={submit} submitLabel="Create follow-up" error={error} onClose={onClose} wide>
-    {source && <div className="rounded-xl border border-separator-border bg-background-secondary-default p-3"><p className="text-caption-1-semibold text-text-secondary">FROM CUSTOMER ACTIVITY</p><p className="text-body-medium text-text-primary">{source.title}</p><p className="text-body-2-regular text-text-secondary">{source.type} · {source.when} · {source.id}</p></div>}
-    {record ? <p className="text-body-medium text-text-primary">{record.name} <span className="text-text-secondary">· {record.id}</span></p> : <Choice label="Customer / enquiry" required value={draft.recordId} options={records.map(item => ({ id: item.id, name: `${item.name} · ${item.id}` }))} onChange={recordId => { const item = records.find(row => row.id === recordId); patch({ recordId, linkType: "Enquiry", assignedTo: item?.owner ?? draft.assignedTo }); }} />}
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Choice label="Link follow-up to" required value={draft.linkType} options={["Contact", "Enquiry", ...(selected?.opportunityId ? ["Opportunity"] : [])]} onChange={value => patch({ linkType: value as FollowUpDraft["linkType"] })} />
-      <Choice label="Assigned employee" required value={draft.assignedTo} options={assigneesFor(profile, working.records)} onChange={assignedTo => patch({ assignedTo })} />
-    </div>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Input label="Follow-up title" isRequired fieldClassName={fieldClass} value={draft.title} onChange={title => patch({ title })} placeholder="e.g. Confirm investment range" />
-      <Choice label="Priority" required value={draft.priority} options={["High", "Medium", "Low"]} onChange={priority => patch({ priority: priority as FollowUpDraft["priority"] })} />
-    </div>
-    <DateTimeFields value={draft.dueAt} onChange={dueAt => patch({ dueAt })} />
-    <Textarea label="Description" isRequired fieldClassName={fieldClass} value={draft.description} onChange={description => patch({ description })} rows={3} placeholder="Describe the discussion and the action to take" />
+  return <FormDialog title="Create follow-up" description="Turn a customer interaction into a clear next action. All times are in India Standard Time." submit={submit} submitLabel="Create follow-up" submitDisabled={!records.length} error={error} onClose={onClose} wide>
+    {!records.length && <p className="rounded-xl border border-separator-border bg-background-secondary-default p-3 text-body-2-regular text-text-secondary">No customer records are available in your current access scope.</p>}
+    {records.length > 0 && <>
+      {source && <div className="rounded-xl border border-separator-border bg-background-secondary-default p-3"><p className="text-caption-1-semibold text-text-secondary">FROM CUSTOMER ACTIVITY</p><p className="text-body-medium text-text-primary">{source.title}</p><p className="text-body-2-regular text-text-secondary">{source.type} · {source.when} · {source.id}</p></div>}
+      {record ? <p className="text-body-medium text-text-primary">{record.name} <span className="text-text-secondary">· {record.id}</span></p> : <Choice label="Customer / enquiry" required value={draft.recordId} options={records.map(item => ({ id: item.id, name: `${item.name} · ${item.id}` }))} onChange={recordId => { const item = records.find(row => row.id === recordId); patch({ recordId, linkType: "Enquiry", assignedTo: item?.owner ?? draft.assignedTo }); }} />}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Choice label="Link follow-up to" required value={draft.linkType} options={["Contact", "Enquiry", ...(selected?.opportunityId ? ["Opportunity"] : [])]} onChange={value => patch({ linkType: value as FollowUpDraft["linkType"] })} />
+        <Choice label="Assigned employee" required value={draft.assignedTo} options={assigneesFor(profile, working.records)} onChange={assignedTo => patch({ assignedTo })} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="Follow-up title" isRequired fieldClassName={fieldClass} value={draft.title} onChange={title => patch({ title })} placeholder="e.g. Confirm investment range" />
+        <Choice label="Priority" required value={draft.priority} options={["High", "Medium", "Low"]} onChange={priority => patch({ priority: priority as FollowUpDraft["priority"] })} />
+      </div>
+      <DateTimeFields value={draft.dueAt} onChange={dueAt => patch({ dueAt })} />
+      <Textarea label="Description" isRequired fieldClassName={fieldClass} value={draft.description} onChange={description => patch({ description })} rows={3} placeholder="Describe the discussion and the action to take" />
+    </>}
   </FormDialog>;
 }
 export function MeetingForm({ state, profile, record, initialDate, onClose, onSaved }: { state: MeetingsState; profile: MeetingProfile; record?: CustomerRecord; initialDate?: string; onClose: () => void; onSaved?: (id: string) => void }) {
@@ -171,7 +174,7 @@ export function MeetingForm({ state, profile, record, initialDate, onClose, onSa
             })}</div>
             <div className="mf-scheduler-preview-footer"><span>CRM schedule</span><span>IST</span></div>
           </div> : step === 4 && draft.format === "Virtual" ? <div className="mf-scheduler-call-preview">
-            <div className="mf-scheduler-call-header"><span className="mf-scheduler-call-platform-icon"><MeetingPlatformLogo platform={draft.platform ?? "Google Meet"} className="size-5" /></span><strong>{draft.platform ?? "Video meeting"}</strong><span className="mf-scheduler-call-live"><i />Preview</span></div>
+            <div className="mf-scheduler-call-header"><span className="mf-scheduler-call-platform-icon"><MeetingPlatformLogo platform={draft.platform ?? "Google Meet"} className="size-5" /></span><strong>{draft.platform ?? "Video meeting"}</strong></div>
             <div className="mf-scheduler-call-grid">{[selected?.name, ...draft.participants].filter((name): name is string => Boolean(name)).slice(0, 3).map(name => <div className="mf-scheduler-call-person" key={name}><Avatar size="md" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt="" /><span>{name.split(/\s+/)[0]}</span></div>)}<div className="mf-scheduler-call-assistant"><Image src="/brand/ifranchise-logo.png" width={48} height={46} alt="iFranchise" /><strong>{selectedAssistant.label}</strong><span>Ready to assist</span></div></div>
             <div className="mf-scheduler-call-footer"><span>{draft.summarizeCall ? "✓ Summary" : "Summary off"}</span><span>{draft.captureActionItems ? "✓ Action items" : "Action items off"}</span></div>
           </div> : step === 4 ? <div className="mf-scheduler-inperson-preview">
