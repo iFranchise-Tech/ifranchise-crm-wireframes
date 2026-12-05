@@ -204,6 +204,23 @@
   color: var(--color-text-secondary);
 }
 
+.ur-filter-action { position: relative; display: inline-flex; }
+.ur-filter-count { position: absolute; inset-block-start: -.25rem; inset-inline-end: -.25rem; display: grid; min-width: 1.1rem; height: 1.1rem; place-items: center; border: 2px solid var(--color-background-primary-default); border-radius: 999px; background: var(--color-accent-700); color: var(--color-text-white); font-size: .62rem; font-weight: 700; line-height: 1; }
+.ur-filter-overlay { align-items: stretch !important; justify-content: flex-end !important; padding: 0 !important; }
+.ur-filter-overlay > [aria-hidden="true"] { background: color-mix(in srgb, var(--color-text-primary) 24%, transparent) !important; backdrop-filter: blur(4px); }
+.ur-filter-overlay > div:not([aria-hidden="true"]) { width: min(30rem, 100vw) !important; max-width: none !important; height: 100% !important; max-height: var(--visual-viewport-height) !important; margin-inline-start: auto; }
+.ur-filter-drawer { width: min(30rem, 100vw) !important; height: 100% !important; max-height: var(--visual-viewport-height) !important; gap: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 0 !important; padding: 1.5rem 0 0 !important; background: var(--color-background-full) !important; box-shadow: -1rem 0 3rem color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; }
+.ur-filter-drawer > div:first-child { border-bottom: 1px solid var(--color-separator-border); padding-bottom: 1.25rem; }
+.ur-filter-body { padding-top: 1.25rem !important; }
+.ur-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1rem; }
+.ur-filter-field { display: flex; min-width: 0; flex-direction: column; gap: .5rem; }
+.ur-filter-field > [data-rac] { width: 100%; }
+.ur-filter-footer { justify-content: space-between !important; border-top: 1px solid var(--color-separator-border); padding-top: 1rem; }
+
+@media (max-width: 30rem) {
+  .ur-filter-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 .ur-dialog .ur-user-form .ur-user-field {
   background-color: var(--color-background-primary-default);
   border: 1px solid var(--color-border-button-default);

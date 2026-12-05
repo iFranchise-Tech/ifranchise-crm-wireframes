@@ -3,7 +3,9 @@
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { RiAddLine, RiApps2Line, RiArrowDownSLine, RiArrowLeftLine, RiArrowLeftRightLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine, RiArrowUpDownLine, RiArrowUpSLine, RiBankCardLine, RiBuildingLine, RiCalendarEventLine, RiCalendarLine, RiChat3Line, RiCheckLine, RiCheckboxCircleLine, RiCloseLine, RiDeleteBinLine, RiDownloadLine, RiEyeOffLine, RiFileEditLine, RiFilePdfLine, RiFilter3Line, RiFullscreenLine, RiHashtag, RiLayoutColumnLine, RiLayoutRowLine, RiLinkM, RiLockLine, RiMoneyDollarCircleLine, RiMore2Line, RiPictureInPictureLine, RiReceiptLine, RiRestartLine, RiSearchLine, RiSendPlaneLine, RiSidebarFoldLine, RiSidebarUnfoldLine, RiSubtractLine } from "@remixicon/react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { RiAddLine, RiArrowDownSLine, RiArrowLeftLine, RiArrowLeftRightLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine, RiArrowUpDownLine, RiArrowUpSLine, RiBarChartBoxLine, RiBankCardLine, RiBuildingLine, RiCalendarEventLine, RiCalendarLine, RiChat3Line, RiCheckLine, RiCheckboxCircleLine, RiCloseLine, RiDeleteBinLine, RiDownloadLine, RiEyeOffLine, RiFileEditLine, RiFilePdfLine, RiFilter3Line, RiFullscreenLine, RiHashtag, RiLayoutColumnLine, RiLayoutRowLine, RiLinkM, RiLockLine, RiMoneyDollarCircleLine, RiMore2Line, RiPictureInPictureLine, RiReceiptLine, RiRestartLine, RiSearchLine, RiSendPlaneLine, RiSidebarFoldLine, RiSidebarUnfoldLine, RiSubtractLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { IconButton } from "@/components/base/buttons/icon-button";
 import { Input } from "@/components/base/input/input";
@@ -12,13 +14,18 @@ import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown, DropdownDivider, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { Select, SelectItem } from "@/components/base/select/select";
+import { DateRangeCalendar } from "@/components/base/date-picker/date-calendar";
+import { parseDate } from "@internationalized/date";
+import type { CalendarDate } from "@internationalized/date";
 import { TableSelectionCheckbox } from "@/components/base/table/table-selection-checkbox";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { initialOpportunities } from "@/modules/pipeline/data";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
+import { canProfilePerformModuleAction } from "@/modules/users-roles/report-access";
 import { createAudit, financialYear, formatMoney, invoiceBalance, invoicePaid, readFinanceState, totalInvoice, writeFinanceState } from "../store";
 import type { BillingParty, FinancialState, InvoiceLine, InvoiceRecord, InvoiceState } from "../types";
 import { DataTable, FormGrid, MetricCards, ModuleFrame, PageHeading, StatusLabel, TextAction } from "./shared";
+import { cx } from "@/utils/cx";
 
 const views = ["Overview", "Invoice register", "Approvals", "Reconciliation", "Delivery", "Credit notes", "Audit history"];
 const registerColumns = ["Customer", "Status", "Amount", "Issued", "Due", "Contract", "Paid", "Method", "Actions"] as const;
@@ -35,6 +42,13 @@ const dateToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolka
 type InvoiceDraft = { opportunityId: string; billingType: InvoiceRecord["billingType"]; parties: BillingParty[]; recipients: string; lines: InvoiceLine[]; invoiceDate: string; dueDate: string };
 const draftFor = (opportunityId: string): InvoiceDraft => { const opportunity = initialOpportunities.find(item => item.id === opportunityId); return { opportunityId, billingType: "Individual", parties: [{ ...baseParty(), name: opportunity?.name ?? "", email: opportunity?.email ?? "" }], recipients: opportunity?.email ?? "", lines: [{ description: `${opportunity?.brand ?? "Franchise"} franchise opportunity`, quantity: 1, unitPrice: opportunity?.value ?? 0, gstRate: 0 }], invoiceDate: dateToday(), dueDate: "" }; };
 type DialogKind = "create" | "cancel" | "credit" | "reconcile" | null;
+type InvoiceExportFormat = "xlsx" | "csv" | "pdf";
+const invoiceExportColumns = ["Invoice", "Customer", "Status", "Amount", "Issued", "Due", "Contract", "Paid", "Method"] as const;
+const invoiceExportCalendarYears = Array.from({ length: 16 }, (_, index) => String(2020 + index));
+const squareDownIcon: IconDefinition = { prefix: "fas", iconName: "square-down", icon: [512, 512, [], "e001", "M96 0H416A96 96 0 0 1 512 96V416A96 96 0 0 1 416 512H96A96 96 0 0 1 0 416V96A96 96 0 0 1 96 0ZM256 375L375 256C390 241 379 216 358 216H304V128C304 106 286 88 264 88H248C226 88 208 106 208 128V216H154C133 216 122 241 137 256L256 375Z"] };
+function SquareDownLeadingIcon({ className, "aria-hidden": ariaHidden }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
+  return <FontAwesomeIcon className={cx("mis-square-down-leading", className)} icon={squareDownIcon} aria-hidden={ariaHidden} />;
+}
 function invoiceColumnText(invoice: InvoiceRecord, column: ViewColumn) {
   const opportunity = initialOpportunities.find(item => item.id === invoice.opportunityId);
   const method = invoice.paymentMethod ?? invoice.reconciliations.find(item => item.method)?.method ?? "";
@@ -58,9 +72,11 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [selectedLateRanges, setSelectedLateRanges] = useState<string[]>([]);
   const [selectedCustomers, setSelectedCustomers] = useState<string[]>([]);
+  const [issuedFrom, setIssuedFrom] = useState("");
+  const [issuedTo, setIssuedTo] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
-  const filterFade = useScrollFade();
   const [statusTab, setStatusTab] = useState("All");
+  const [invoicePage, setInvoicePage] = useState(1);
   const [visibleColumns, setVisibleColumns] = useState<ViewColumn[]>(defaultColumns);
   const [columnOrder, setColumnOrder] = useState<ViewColumn[]>(defaultColumns);
   const [columnSort, setColumnSort] = useState<{ column: ViewColumn; direction: "asc" | "desc" } | null>(null);
@@ -70,6 +86,14 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
   const [editColumnsOpen, setEditColumnsOpen] = useState(false);
   const [showMetrics, setShowMetrics] = useState(true);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<InvoiceExportFormat>("xlsx");
+  const [exportedColumnIds, setExportedColumnIds] = useState<string[]>([...invoiceExportColumns]);
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exportCalendarOpen, setExportCalendarOpen] = useState(false);
+  const [exportCalendarRange, setExportCalendarRange] = useState<{ start: CalendarDate; end: CalendarDate } | null>(null);
+  const [exportCalendarFocus, setExportCalendarFocus] = useState<CalendarDate>(() => parseDate(dateToday()));
   const [rowHeight, setRowHeight] = useState("Default");
   const [columnWidth, setColumnWidth] = useState("Default");
   const [viewSection, setViewSection] = useState<ViewSection>("main");
@@ -95,7 +119,21 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   const [paymentId, setPaymentId] = useState("");
   const [allocationAmount, setAllocationAmount] = useState("");
   const [formError, setFormError] = useState("");
+  const [activeProfile, setActiveProfile] = useState<ReturnType<typeof readActiveCrmRole> | null>(null);
   const actor = typeof window === "undefined" ? "Finance reviewer" : readActiveCrmRole().name;
+  const canExportInvoices = activeProfile ? canProfilePerformModuleAction(activeProfile, "Invoice Management", "Export") : false;
+  const canCreateInvoices = activeProfile ? canProfilePerformModuleAction(activeProfile, "Invoice Management", "Create") : false;
+  const canEditInvoices = activeProfile ? canProfilePerformModuleAction(activeProfile, "Invoice Management", "Edit") : false;
+  useEffect(() => {
+    const syncProfile = () => setActiveProfile(readActiveCrmRole());
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
+  }, []);
   useEffect(() => { setState(readFinanceState()); setHydrated(true); }, []);
   useEffect(() => { if (hydrated) writeFinanceState(state); }, [hydrated, state]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 3600); return () => window.clearTimeout(timer); }, [notice]);
@@ -112,12 +150,14 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
     const matchesSource = selectedSources.length === 0 || selectedSources.some(source => source === "Billed from a contract" ? Boolean(invoice.opportunityId) && invoice.status !== "Draft" : source === "Written in Accordee" ? invoice.status === "Draft" || !invoice.opportunityId : withinNext30Days && !["Paid", "Cancelled", "Draft"].includes(invoice.status));
     const matchesLateRange = selectedLateRanges.length === 0 || selectedLateRanges.includes(lateRange) && overdueDays > 0;
     const matchesCustomer = selectedCustomers.length === 0 || selectedCustomers.includes(customer);
+    const matchesIssueDate = (!issuedFrom || invoice.invoiceDate >= issuedFrom) && (!issuedTo || invoice.invoiceDate <= issuedTo);
     if (current === "Approvals" && !["Draft", "Pending Approval", "Approved"].includes(invoice.status)) return false;
     if (current === "Reconciliation" && !["Issued", "Sent", "Partially Paid", "Overdue"].includes(invoice.status)) return false;
     if (current === "Delivery" && !["Issued", "Sent"].includes(invoice.status)) return false;
     if (current === "Credit notes" && !invoice.creditNotes.length) return false;
-    return matchesSearch && matchesStatus && matchesSource && matchesLateRange && matchesCustomer;
-  }), [state, search, filter, statusTab, current, selectedSources, selectedLateRanges, selectedCustomers]);
+    return matchesSearch && matchesStatus && matchesSource && matchesLateRange && matchesCustomer && matchesIssueDate;
+  }), [state, search, filter, statusTab, current, selectedSources, selectedLateRanges, selectedCustomers, issuedFrom, issuedTo]);
+  useEffect(() => { setInvoicePage(1); }, [search, filter, statusTab, current, selectedSources, selectedLateRanges, selectedCustomers, issuedFrom, issuedTo, columnFilters]);
   const outstanding = state.invoices.filter(invoice => !["Draft", "Cancelled"].includes(invoice.status)).reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
   const monthKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(new Date());
   const collectedThisMonth = state.invoices.reduce((sum, invoice) => sum + invoice.reconciliations.filter(entry => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(new Date(entry.at)) === monthKey).reduce((amount, entry) => amount + entry.amount, 0), 0);
@@ -129,7 +169,8 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
     counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
   }, new Map<string, number>())).sort(([a], [b]) => a.localeCompare(b));
-  const activeFilterCount = selectedSources.length + selectedLateRanges.length + selectedCustomers.length;
+  const activeFilterCount = selectedSources.length + selectedLateRanges.length + selectedCustomers.length + (filter === "All statuses" ? 0 : 1) + (search.trim() ? 1 : 0) + (issuedFrom || issuedTo ? 1 : 0);
+  const clearInvoiceFilters = () => { setSearch(""); setFilter("All statuses"); setSelectedSources([]); setSelectedLateRanges([]); setSelectedCustomers([]); setIssuedFrom(""); setIssuedTo(""); };
   const statusCount = (tab: string) => state.invoices.filter(invoice => tab === "All" || (tab === "Drafts" && invoice.status === "Draft") || (tab === "Sent" && invoice.status === "Sent") || (tab === "Overdue" && invoice.status === "Overdue") || (tab === "Paid" && invoice.status === "Paid") || (tab === "Upcoming" && invoice.dueDate && invoice.dueDate >= dateToday() && invoice.dueDate <= new Date(new Date(`${dateToday()}T12:00:00+05:30`).getTime() + 30 * 86400000).toISOString().slice(0, 10) && !["Paid", "Cancelled", "Draft"].includes(invoice.status))).length;
   const selectedOpportunity = initialOpportunities.find(item => item.id === draft.opportunityId);
   const availablePayments = state.payments.filter(payment => payment.status === "Verified" && payment.opportunityId === activeInvoice?.opportunityId && payment.amount > state.invoices.reduce((sum, invoice) => sum + invoice.reconciliations.filter(entry => entry.paymentId === payment.id).reduce((v, entry) => v + entry.amount, 0), 0));
@@ -209,8 +250,79 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
     return compared * (sortDescending ? -1 : 1);
   });
   }, [invoiceRows, sortBy, sortDescending, columnSort, columnFilters, columnOrder]);
-  const newInvoice = () => { setEditingInvoiceId(""); setNewInvoiceStep("customer"); setCustomerPickerOpen(false); setNewInvoiceCustomerId(""); setNewInvoiceSearch(""); setDraft(draftFor("")); setFormError(""); setDialog("create"); };
-  const editDraft = (invoice: InvoiceRecord) => { setEditingInvoiceId(invoice.id); setDraft({ opportunityId: invoice.opportunityId, billingType: invoice.billingType, parties: invoice.parties.map(party => ({ ...party })), recipients: invoice.recipients.join(", "), lines: invoice.lines.map(line => ({ ...line })), invoiceDate: invoice.invoiceDate, dueDate: invoice.dueDate }); setFormError(""); setDialog("create"); };
+  const invoicePageSize = 20;
+  const invoicePageCount = Math.max(1, Math.ceil(rowsForTable.length / invoicePageSize));
+  const visibleInvoicePage = Math.min(invoicePage, invoicePageCount);
+  const invoicePageStart = (visibleInvoicePage - 1) * invoicePageSize;
+  const invoicePageRows = rowsForTable.slice(invoicePageStart, invoicePageStart + invoicePageSize);
+  useEffect(() => { setInvoicePage(page => Math.min(page, invoicePageCount)); }, [invoicePageCount]);
+  const exportRows = rowsForTable.filter(invoice => (!exportFrom || invoice.invoiceDate >= exportFrom) && (!exportTo || invoice.invoiceDate <= exportTo));
+  const selectedInvoiceExportColumns = invoiceExportColumns.filter(column => exportedColumnIds.includes(column));
+  const formatExportDate = (value: string) => value ? new Date(`${value}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "Any date";
+  const exportDateLabel = exportFrom || exportTo ? `${formatExportDate(exportFrom)} – ${formatExportDate(exportTo)}` : "All dates";
+  function downloadInvoiceExport() {
+    if (!canExportInvoices || !selectedInvoiceExportColumns.length) return;
+    const valueFor = (invoice: InvoiceRecord, column: typeof invoiceExportColumns[number]): string | number => {
+      const customer = invoice.parties[0]?.name || initialOpportunities.find(item => item.id === invoice.opportunityId)?.name || "";
+      const method = invoice.paymentMethod ?? invoice.reconciliations.find(item => item.method)?.method ?? "";
+      switch (column) {
+        case "Invoice": return invoice.number;
+        case "Customer": return customer;
+        case "Status": return invoice.status;
+        case "Amount": return totalInvoice(invoice.lines);
+        case "Issued": return invoice.invoiceDate;
+        case "Due": return invoice.dueDate;
+        case "Contract": return `${invoice.opportunityId} · ${invoice.brand}`;
+        case "Paid": return invoicePaid(invoice);
+        case "Method": return method;
+      }
+    };
+    const headers = selectedInvoiceExportColumns;
+    const rows = exportRows.map(invoice => headers.map(column => valueFor(invoice, column)));
+    const filename = "ifranchise-invoices";
+    if (exportFormat === "xlsx") downloadXlsx(`${filename}.xlsx`, "Invoices", [headers, ...rows]);
+    else {
+      const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+      const downloadBlob = (name: string, content: BlobPart, type: string) => {
+        const url = URL.createObjectURL(new Blob([content], { type }));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      if (exportFormat === "csv") downloadBlob(`${filename}.csv`, [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+      else {
+        const clean = (value: unknown) => String(value ?? "").replaceAll("₹", "INR ").replaceAll("·", "|").replace(/[^\x20-\x7E]/g, " ").slice(0, 90);
+        const lines = [`Invoices | ${exportDateLabel}`, `${exportRows.length} matching records`, "", headers.map(clean).join(" | "), ...rows.map(row => row.map(clean).join(" | "))];
+        const chunks = Array.from({ length: Math.ceil(lines.length / 52) || 1 }, (_, page) => lines.slice(page * 52, page * 52 + 52));
+        const objects = ["", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+        const pageRefs: number[] = [];
+        chunks.forEach((page, index) => {
+          const pageObject = 4 + index * 2;
+          const streamObject = pageObject + 1;
+          pageRefs.push(pageObject);
+          const stream = ["BT", "/F1 8 Tf", "36 800 Td", "13 TL", ...page.map((line, lineIndex) => `${lineIndex ? "T* " : ""}(${line.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)")}) Tj`), "ET"].join("\n");
+          objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamObject} 0 R >>`);
+          objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+        });
+        objects[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+        objects[1] = `<< /Type /Pages /Kids [${pageRefs.map(ref => `${ref} 0 R`).join(" ")}] /Count ${pageRefs.length} >>`;
+        let pdf = "%PDF-1.4\n";
+        const offsets = [0];
+        objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+        const xrefOffset = pdf.length;
+        pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+        offsets.slice(1).forEach(offset => { pdf += `${String(offset).padStart(10, "0")} 00000 n \n`; });
+        pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+        downloadBlob(`${filename}.pdf`, pdf, "application/pdf");
+      }
+    }
+    setNotice(`${exportFormat.toUpperCase()} invoice export downloaded.`);
+    setExportOpen(false);
+  }
+  const newInvoice = () => { if (!canCreateInvoices) return; setEditingInvoiceId(""); setNewInvoiceStep("customer"); setCustomerPickerOpen(false); setNewInvoiceCustomerId(""); setNewInvoiceSearch(""); setDraft(draftFor("")); setFormError(""); setDialog("create"); };
+  const editDraft = (invoice: InvoiceRecord) => { if (!canEditInvoices) return; setEditingInvoiceId(invoice.id); setDraft({ opportunityId: invoice.opportunityId, billingType: invoice.billingType, parties: invoice.parties.map(party => ({ ...party })), recipients: invoice.recipients.join(", "), lines: invoice.lines.map(line => ({ ...line })), invoiceDate: invoice.invoiceDate, dueDate: invoice.dueDate }); setFormError(""); setDialog("create"); };
   const chosenNewInvoiceCustomer = initialOpportunities.find(item => item.id === newInvoiceCustomerId);
   const matchingNewInvoiceCustomers = initialOpportunities.filter((item, index, list) => list.findIndex(candidate => candidate.name === item.name) === index && item.name.toLowerCase().includes(newInvoiceSearch.toLowerCase()));
   const beginInvoiceWriting = () => {
@@ -225,6 +337,7 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   };
   const saveComposerInvoice = (invoice: InvoiceRecord, submitForApproval = false) => {
     const existing = state.invoices.some(item => item.id === invoice.id);
+    if (existing ? !canEditInvoices : !canCreateInvoices) return;
     const savedInvoice = { ...invoice, status: submitForApproval ? "Pending Approval" as const : "Draft" as const };
     const next = { ...state, invoices: existing ? state.invoices.map(item => item.id === invoice.id ? savedInvoice : item) : [savedInvoice, ...state.invoices], audit: [createAudit(invoice.id, invoice.opportunityId, submitForApproval ? "Invoice submitted for approval" : "Draft invoice created", existing ? "Draft" : "—", savedInvoice.status, actor), ...state.audit] };
     save(next, submitForApproval ? "Invoice submitted for approval. It can be sent after approval and issue." : "Invoice draft saved.");
@@ -235,8 +348,16 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   const openDetailsOnKey = (event: KeyboardEvent<HTMLTableRowElement>, invoice: InvoiceRecord) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDetails(invoice); } };
   const primaryAction = (text: string, fn: () => void) => <Button onClick={fn}>{text}</Button>;
   function exportInvoices() {
-    const rows = [["Invoice", "Customer", "Status", "Amount", "Issued", "Due", "Contract", "Paid", "Method"], ...rowsForTable.map(invoice => [invoice.number, invoice.parties[0]?.name || initialOpportunities.find(item => item.id === invoice.opportunityId)?.name || "", invoice.status, totalInvoice(invoice.lines), invoice.invoiceDate, invoice.dueDate, `${invoice.opportunityId} · ${invoice.brand}`, invoicePaid(invoice), invoice.reconciliations.length ? "Recorded payment" : ""])];
-    downloadXlsx("invoices.xlsx", "Invoices", rows);
+    if (!canExportInvoices) return;
+    setExportedColumnIds([...invoiceExportColumns]);
+    setExportFormat("xlsx");
+    setExportFrom(issuedFrom);
+    setExportTo(issuedTo);
+    const start = issuedFrom ? parseDate(issuedFrom) : null;
+    const end = issuedTo ? parseDate(issuedTo) : null;
+    setExportCalendarRange(start && end ? { start, end } : null);
+    setExportCalendarFocus(start ?? parseDate(dateToday()));
+    setExportOpen(true);
   }
   function copyViewLink() {
     void navigator.clipboard.writeText(window.location.href).then(() => setNotice("View link copied."), () => setNotice("Could not copy the view link."));
@@ -303,43 +424,72 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
   };
 
   const invoiceRegisterScreen = current === "Overview" || current === "Invoice register";
-  return <ModuleFrame moduleId="invoices" moduleName="Invoices" icon="receipt" current={current === "Overview" ? "Overview" : current} views={[{ id: "Overview", label: "Invoices" }]} showPreviewNotice={false} className={`fin-invoice-shell${invoiceRegisterScreen ? " fin-invoice-register-screen" : ""}`} headerTitleOnly singleModuleSidebar>
+  const invoiceRegisterActions = <div className="mis-heading-actions">
+    <span className="mis-filter-button-wrap"><Button variant="secondary" iconOnly leadingIcon={RiFilter3Line} className="mis-filter-button" aria-label="Invoice filters" aria-expanded={filterOpen} onClick={() => setFilterOpen(true)} />{activeFilterCount ? <span className="fin-report-filter-count" aria-label={`${activeFilterCount} active invoice filters`}>{activeFilterCount}</span> : null}</span>
+    <Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showMetrics ? "Hide overview KPIs" : "Show overview KPIs"} title={showMetrics ? "Hide overview KPIs" : "Show overview KPIs"} aria-pressed={showMetrics} aria-controls="invoice-overview-metrics" onClick={() => setShowMetrics(value => !value)} />
+    {canExportInvoices ? <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={exportInvoices}>Export</Button> : null}
+    {canCreateInvoices ? <Button leadingIcon={RiAddLine} onClick={newInvoice}>New invoice</Button> : null}
+  </div>;
+  return <ModuleFrame moduleId="invoices" moduleName="Invoices" icon="receipt" current={current === "Overview" ? "Overview" : current} views={[{ id: "Overview", label: "Invoices" }]} className={`fin-invoice-shell${invoiceRegisterScreen ? " fin-invoice-register-screen" : ""}`} singleModuleSidebar>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
+    {canExportInvoices ? <Modal isOpen={exportOpen} onOpenChange={setExportOpen} size="lg" className="mis-export-modal">
+      <ModalHeader className="mis-export-header" title="Export invoices" description={`Invoice register · ${exportDateLabel}`} />
+      <ModalBody className="mis-export-body">
+        <section className="mis-export-formats"><h3>File format</h3><div role="radiogroup" aria-label="File format">{(["xlsx", "csv", "pdf"] as const).map((format, index) => <button key={format} type="button" role="radio" aria-checked={exportFormat === format} tabIndex={exportFormat === format ? 0 : -1} className={exportFormat === format ? "is-selected" : ""} onClick={() => setExportFormat(format)} onKeyDown={event => { if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(event.key)) { event.preventDefault(); const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1; const next = (["xlsx", "csv", "pdf"] as const)[(index + direction + 3) % 3]; setExportFormat(next); document.getElementById(`invoice-export-format-${next}`)?.focus(); } }} id={`invoice-export-format-${format}`}><FontAwesomeIcon icon={squareDownIcon} aria-hidden="true" /><span><strong>{format === "xlsx" ? "Excel" : format.toUpperCase()}</strong><small>.{format}</small></span></button>)}</div></section>
+        <section className="mis-export-summary"><strong>{exportRows.length} matching invoices</strong><p>All matching invoices across every page will be included, with only your selected columns.</p><div className="mis-export-summary-meta"><span><small>Date range</small><span className="mis-export-date-control"><Dropdown isOpen={exportCalendarOpen} onOpenChange={setExportCalendarOpen}>
+          <DropdownTrigger className="mis-export-date-trigger" aria-label={`Choose date range, ${exportDateLabel}`} aria-expanded={exportCalendarOpen}><span>{exportDateLabel}</span><RiArrowDownSLine aria-hidden="true" /></DropdownTrigger>
+          <DropdownPopover aria-label="Choose invoice export date range" placement="bottom start" shouldFlip={false} className="mis-export-date-popover w-[346px]">
+            <DateRangeCalendar aria-label="Choose invoice export date range" visibleMonths={1} yearPicker={<Select aria-label="Calendar year" selectedKey={String(exportCalendarFocus.year)} className="mis-calendar-year" triggerClassName="mis-calendar-year-trigger" onSelectionChange={key => setExportCalendarFocus(parseDate(`${String(key)}-${String(exportCalendarFocus.month).padStart(2, "0")}-01`))}>{invoiceExportCalendarYears.map(year => <SelectItem key={year} id={year}>{year}</SelectItem>)}</Select>} value={exportCalendarRange} focusedValue={exportCalendarFocus} onFocusChange={setExportCalendarFocus} onChange={value => { setExportCalendarRange(value); if (!value) return; setExportCalendarFocus(value.start); setExportFrom(value.start.toString()); setExportTo(value.end.toString()); setExportCalendarOpen(false); }} />
+            <Button variant="ghost" size="small" onClick={() => { setExportFrom(""); setExportTo(""); setExportCalendarRange(null); setExportCalendarOpen(false); }}>All dates</Button>
+          </DropdownPopover>
+        </Dropdown></span></span></div></section>
+        <section className="mis-export-columns"><header><div><h3>Select columns</h3><p>{selectedInvoiceExportColumns.length} of {invoiceExportColumns.length} selected</p></div><Checkbox isSelected={selectedInvoiceExportColumns.length === invoiceExportColumns.length} onChange={checked => setExportedColumnIds(checked ? [...invoiceExportColumns] : [])}>Select all</Checkbox></header><div>{invoiceExportColumns.map(column => <Checkbox key={column} isSelected={exportedColumnIds.includes(column)} onChange={checked => setExportedColumnIds(previous => checked ? Array.from(new Set([...previous, column])) : previous.filter(id => id !== column))}>{column}</Checkbox>)}</div></section>
+      </ModalBody>
+      <ModalFooter className="mis-export-footer"><span>{exportRows.length} records · {selectedInvoiceExportColumns.length} columns</span><div><Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button><Button leadingIcon={SquareDownLeadingIcon} onClick={downloadInvoiceExport} disabled={!selectedInvoiceExportColumns.length}>{`Download ${exportFormat.toUpperCase()}`}</Button></div></ModalFooter>
+    </Modal> : null}
     {current === "Overview" || current === "Invoice register" ? <>
-      <div className="fin-invoice-controls-row"><div className="fin-invoice-status-tabs" role="tablist" aria-label="Filter invoices by status">{statusTabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={statusTab === tab} className={statusTab === tab ? "is-active" : ""} onClick={() => setStatusTab(tab)}>{tab}<span>{statusCount(tab)}</span></button>)}</div>
-        <div className="fin-toolbar fin-invoice-toolbar"><Input className="fin-search" aria-label="Search invoices" placeholder="Search invoices" value={search} onChange={setSearch} fieldClassName="fin-input" />
-          <Dropdown isOpen={filterOpen} onOpenChange={setFilterOpen}><DropdownTrigger className="fin-invoice-filter-trigger" aria-label="Filter invoices" aria-expanded={filterOpen}><span className="fin-invoice-filter-value"><RiFilter3Line aria-hidden="true" />Filter{activeFilterCount ? <span className="fin-invoice-filter-count">{activeFilterCount}</span> : null}</span></DropdownTrigger>
-            <DropdownPopover aria-label="Invoice filters" placement="bottom end" offset={6} className="fin-invoice-filter-popover" dialogClassName="fin-invoice-filter-dialog">
-              <div className="fin-invoice-filter-heading"><span>WHERE IT CAME FROM</span></div>
-              <div className="fin-invoice-filter-section">{filterSources.map(source => <Checkbox key={source} size="md" className="fin-invoice-facet" isSelected={selectedSources.includes(source)} onChange={checked => setSelectedSources(current => checked ? [...current, source] : current.filter(item => item !== source))}>{source}</Checkbox>)}</div>
-              <div className="fin-invoice-filter-heading"><span>HOW LATE</span></div>
-              <div className="fin-invoice-filter-section">{lateRanges.map(range => <Checkbox key={range} size="md" className="fin-invoice-facet" isSelected={selectedLateRanges.includes(range)} onChange={checked => setSelectedLateRanges(current => checked ? [...current, range] : current.filter(item => item !== range))}>{range}</Checkbox>)}</div>
-              <div className="fin-invoice-filter-heading"><span>CUSTOMER</span></div>
-              <div className="fin-invoice-customer-scroll"><div className="fin-invoice-customer-facets" onScroll={filterFade.onScroll}>{customerFacets.map(([customer, count]) => <Checkbox key={customer} size="md" className="fin-invoice-facet fin-invoice-customer-facet" isSelected={selectedCustomers.includes(customer)} onChange={checked => setSelectedCustomers(current => checked ? [...current, customer] : current.filter(item => item !== customer))}><span className="fin-invoice-facet-customer"><span>{customer.slice(0, 1).toUpperCase()}</span><span>{customer}</span></span><span className="fin-invoice-facet-count">{count}</span></Checkbox>)}</div><ScrollFade progress={filterFade.progress} className="fin-invoice-filter-fade" /></div>
-              <div className="fin-invoice-filter-footer"><span>{activeFilterCount ? `${activeFilterCount} filters selected` : "All invoices"}</span><Button variant="ghost" size="small" disabled={!activeFilterCount} onClick={() => { setSelectedSources([]); setSelectedLateRanges([]); setSelectedCustomers([]); }}>Clear filters</Button></div>
-            </DropdownPopover>
-          </Dropdown>
-          <Button className="fin-invoice-toolbar-action fin-invoice-edit-view" variant="ghost" leadingIcon={RiLayoutColumnLine} aria-expanded={editColumnsOpen} onClick={() => setEditColumnsOpen(true)}>Edit View</Button><Button className="fin-invoice-toolbar-action fin-invoice-export" variant="ghost" leadingIcon={RiDownloadLine} onClick={exportInvoices}>Export .xlsx</Button><Button className="fin-invoice-toolbar-action fin-invoice-new" leadingIcon={RiAddLine} onClick={newInvoice}>New invoice</Button></div></div>
-      {showMetrics ? <div className="fin-invoice-metric-strip"><MetricCards items={[{ label: "Outstanding", value: formatMoney(outstanding), note: `${state.invoices.filter(invoice => invoiceBalance(invoice) > 0 && !["Draft", "Cancelled"].includes(invoice.status)).length} invoices waiting for payment` }, { label: "Overdue", value: formatMoney(overdueTotal), note: `${state.invoices.filter(invoice => invoice.status === "Overdue").length} invoices · oldest due first` }, { label: "Collected this month", value: formatMoney(collectedThisMonth), note: "Matched payments" }, { label: "Next 30 days", value: formatMoney(next30DaysTotal), note: `${statusCount("Upcoming")} invoices to go out` }]} /></div> : null}
+      <div className="fin-invoice-controls-row"><div className="fin-invoice-status-tabs" role="tablist" aria-label="Filter invoices by status">{statusTabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={statusTab === tab} className={statusTab === tab ? "is-active" : ""} onClick={() => setStatusTab(tab)}>{tab}<span>{statusCount(tab)}</span></button>)}</div>{invoiceRegisterActions}</div>
+      <div id="invoice-overview-metrics" className="fin-invoice-metric-strip" hidden={!showMetrics}><MetricCards items={[{ label: "Outstanding", value: formatMoney(outstanding), note: `${state.invoices.filter(invoice => invoiceBalance(invoice) > 0 && !["Draft", "Cancelled"].includes(invoice.status)).length} invoices waiting for payment` }, { label: "Overdue", value: formatMoney(overdueTotal), note: `${state.invoices.filter(invoice => invoice.status === "Overdue").length} invoices · oldest due first` }, { label: "Collected this month", value: formatMoney(collectedThisMonth), note: "Matched payments" }, { label: "Next 30 days", value: formatMoney(next30DaysTotal), note: `${statusCount("Upcoming")} invoices to go out` }]} /></div>
       <section className="fin-invoice-register-panel" data-row-height={rowHeight.toLowerCase()} data-column-width={columnWidth.toLowerCase()}>
-        <DataTable headers={[<TableSelectionCheckbox key="select-all" label="Select all invoices" isSelected={Boolean(rowsForTable.length) && rowsForTable.every(invoice => selectedInvoiceIds.includes(invoice.id))} isIndeterminate={rowsForTable.some(invoice => selectedInvoiceIds.includes(invoice.id)) && !rowsForTable.every(invoice => selectedInvoiceIds.includes(invoice.id))} onChange={checked => setSelectedInvoiceIds(checked ? [...new Set([...selectedInvoiceIds, ...rowsForTable.map(invoice => invoice.id)])] : selectedInvoiceIds.filter(id => !rowsForTable.some(invoice => invoice.id === id)))} />, "#", <span className="fin-invoice-static-column" key="invoice"><RiHashtag aria-hidden="true" />Invoice</span>, ...orderedVisibleColumns.map(columnHeader)]} empty={!rowsForTable.length}>
-          {rowsForTable.map((invoice, index) => <tr key={invoice.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><TableSelectionCheckbox label={`Select invoice ${invoice.number}`} isSelected={selectedInvoiceIds.includes(invoice.id)} onChange={checked => setSelectedInvoiceIds(current => checked ? [...new Set([...current, invoice.id])] : current.filter(id => id !== invoice.id))} /></td><td>{index + 1}</td><td><strong>{invoice.number}</strong><small>{invoice.id}</small></td>{orderedVisibleColumns.map(column => invoiceColumnContent[column](invoice))}</tr>)}
-        </DataTable></section>
+        <DataTable headers={[<TableSelectionCheckbox key="select-all" label="Select all invoices on this page" isSelected={Boolean(invoicePageRows.length) && invoicePageRows.every(invoice => selectedInvoiceIds.includes(invoice.id))} isIndeterminate={invoicePageRows.some(invoice => selectedInvoiceIds.includes(invoice.id)) && !invoicePageRows.every(invoice => selectedInvoiceIds.includes(invoice.id))} onChange={checked => setSelectedInvoiceIds(checked ? [...new Set([...selectedInvoiceIds, ...invoicePageRows.map(invoice => invoice.id)])] : selectedInvoiceIds.filter(id => !invoicePageRows.some(invoice => invoice.id === id)))} />, <span className="fin-invoice-index-header" key="row-number">#</span>, <span className="fin-invoice-static-column" key="invoice"><RiHashtag aria-hidden="true" />Invoice</span>, ...orderedVisibleColumns.map(columnHeader)]} empty={!rowsForTable.length}>
+          {invoicePageRows.map((invoice, index) => <tr key={invoice.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><TableSelectionCheckbox label={`Select invoice ${invoice.number}`} isSelected={selectedInvoiceIds.includes(invoice.id)} onChange={checked => setSelectedInvoiceIds(current => checked ? [...new Set([...current, invoice.id])] : current.filter(id => id !== invoice.id))} /></td><td className="fin-invoice-row-number" onClick={event => event.stopPropagation()}>{invoicePageStart + index + 1}</td><td><strong>{invoice.number}</strong><small>{invoice.id}</small></td>{orderedVisibleColumns.map(column => invoiceColumnContent[column](invoice))}</tr>)}
+        </DataTable>
+        <nav className="mis-record-pagination" aria-label="Invoice pagination">
+          <span>Showing {rowsForTable.length ? invoicePageStart + 1 : 0}–{Math.min(invoicePageStart + invoicePageSize, rowsForTable.length)} of {rowsForTable.length}</span>
+          <div>
+            <button type="button" onClick={() => setInvoicePage(page => Math.max(1, page - 1))} disabled={visibleInvoicePage <= 1} aria-label="Previous page">Previous</button>
+            <span aria-live="polite">Page {visibleInvoicePage} of {invoicePageCount}</span>
+            <button type="button" onClick={() => setInvoicePage(page => Math.min(invoicePageCount, page + 1))} disabled={visibleInvoicePage >= invoicePageCount} aria-label="Next page">Next</button>
+          </div>
+        </nav>
+      </section>
     </> : null}
     {current !== "Overview" && current !== "Invoice register" ? <>
-      <PageHeading title={current} description={current === "Reconciliation" ? "Allocate verified payments to the invoice they actually settle." : current === "Delivery" ? "Delivery is tracked separately from invoice issue and payment status." : current === "Credit notes" ? "Corrections preserve the issued invoice and record a separate adjustment." : current === "Approvals" ? "Approve a draft before assigning its sequential invoice number and issuing it." : "Search and manage invoices without deleting issued records."} actions={current === "Approvals" ? primaryAction("New invoice", newInvoice) : undefined} />
+      <PageHeading title={current} description={current === "Reconciliation" ? "Allocate verified payments to the invoice they actually settle." : current === "Delivery" ? "Delivery is tracked separately from invoice issue and payment status." : current === "Credit notes" ? "Corrections preserve the issued invoice and record a separate adjustment." : current === "Approvals" ? "Approve a draft before assigning its sequential invoice number and issuing it." : "Search and manage invoices without deleting issued records."} actions={current === "Approvals" && canCreateInvoices ? primaryAction("New invoice", newInvoice) : undefined} />
       {current === "Delivery" ? <p className="fin-config-callout">Email provider is not configured. The app will not claim that an invoice was sent or delivered. PDF print preview is available from the invoice register.</p> : null}
       <div className="fin-toolbar"><Input className="fin-search" aria-label="Search invoices" placeholder="Search invoice, customer or opportunity" value={search} onChange={setSearch} fieldClassName="fin-input" />{current !== "Credit notes" ? <Select aria-label="Filter invoice status" selectedKey={filter} onSelectionChange={key => setFilter(String(key))}><SelectItem id="All statuses">All statuses</SelectItem>{["Draft", "Pending Approval", "Approved", "Issued", "Sent", "Partially Paid", "Paid", "Overdue", "Cancelled"].map(status => <SelectItem key={status} id={status}>{status}</SelectItem>)}</Select> : null}<span className="fin-toolbar-note">{rowsForTable.length} records</span></div>
       <section className="fin-panel"><DataTable headers={current === "Reconciliation" ? ["Invoice", "Opportunity", "Invoice value", "Verified allocated", "Outstanding", "Payment history", "Actions"] : current === "Delivery" ? ["Invoice", "Recipients", "Invoice status", "Delivery status", "Attempts", "Actions"] : current === "Credit notes" ? ["Credit note", "Invoice", "Reason", "Amount", "Date"] : ["Invoice", "Opportunity / billing party", "Billing", "Date", "Invoice total", "Reconciled", "Outstanding", "Invoice status", "Actions"]} empty={!rowsForTable.length}>{rowsForTable.flatMap(invoice => current === "Credit notes" ? invoice.creditNotes.map(note => <tr key={note.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><strong>{note.id}</strong></td><td>{invoice.number}<small>{invoice.id}</small></td><td>{note.reason}</td><td>{formatMoney(note.amount)}</td><td>{new Date(note.at).toLocaleDateString("en-IN")}</td></tr>) : current === "Delivery" ? [<tr key={invoice.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><strong>{invoice.number}</strong><small>{invoice.id}</small></td><td>{invoice.recipients.join(", ") || "No recipient"}</td><td><StatusLabel>{invoice.status}</StatusLabel></td><td><StatusLabel>{invoice.delivery}</StatusLabel></td><td>{invoice.deliveryAttempts.length}</td><td onClick={event => event.stopPropagation()}><TextAction onClick={() => openPrint(invoice)}>Print / save PDF</TextAction></td></tr>] : current === "Reconciliation" ? [<tr key={invoice.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><strong>{invoice.number}</strong><small>{invoice.id}</small></td><td>{invoice.opportunityId}</td><td>{formatMoney(totalInvoice(invoice.lines))}</td><td>{formatMoney(invoicePaid(invoice))}</td><td><strong>{formatMoney(invoiceBalance(invoice))}</strong></td><td>{invoice.reconciliations.map(item => item.paymentId).join(", ") || "No allocations"}</td><td onClick={event => event.stopPropagation()}><TextAction disabled={invoiceBalance(invoice) <= 0 || ["Cancelled", "Draft"].includes(invoice.status)} onClick={() => openOperation(invoice, "reconcile")}>Allocate payment</TextAction></td></tr>] : [<tr key={invoice.id} onClick={() => openDetails(invoice)} onKeyDown={event => openDetailsOnKey(event, invoice)} tabIndex={0} className="fin-invoice-clickable-row"><td><strong>{invoice.number}</strong><small>{invoice.id}</small></td><td>{initialOpportunities.find(item => item.id === invoice.opportunityId)?.name}<small>{invoice.opportunityId} · {invoice.brand}</small></td><td>{invoice.parties.map(party => party.name).join(", ")}<small>{invoice.billingType}</small></td><td>{invoice.invoiceDate}</td><td>{formatMoney(totalInvoice(invoice.lines))}</td><td>{formatMoney(invoicePaid(invoice))}</td><td>{formatMoney(invoiceBalance(invoice))}</td><td><StatusLabel>{invoice.status}</StatusLabel></td><td onClick={event => event.stopPropagation()}><div className="fin-row-actions">{invoice.status === "Draft" ? <><TextAction onClick={() => editDraft(invoice)}>Edit</TextAction><TextAction onClick={() => patchInvoice(invoice.id, { status: "Pending Approval" }, "Submitted for approval")}>Submit</TextAction></> : null}{invoice.status === "Pending Approval" ? <TextAction onClick={() => patchInvoice(invoice.id, { status: "Approved", approvalBy: actor }, "Invoice approved")}>Approve</TextAction> : null}{invoice.status === "Approved" ? <TextAction onClick={() => issue(invoice)}>Issue</TextAction> : null}{!["Draft", "Cancelled"].includes(invoice.status) ? <TextAction onClick={() => openPrint(invoice)}>Preview PDF</TextAction> : null}{invoice.status !== "Cancelled" ? <TextAction danger onClick={() => openOperation(invoice, "cancel")}>Cancel</TextAction> : null}{!["Draft", "Cancelled"].includes(invoice.status) ? <TextAction onClick={() => openOperation(invoice, "credit")}>Credit note</TextAction> : null}</div></td></tr>])}</DataTable></section>
     </> : null}
     {current === "Audit history" ? <section className="fin-panel"><DataTable headers={["Record", "Opportunity", "Action", "From", "To", "Actor", "At", "Details"]} empty={!state.audit.length}>{state.audit.filter(item => item.recordId.startsWith("INV") || item.recordId.startsWith("CN")).map(item => <tr key={item.id}><td>{item.recordId}</td><td>{item.opportunityId || "—"}</td><td>{item.action}</td><td>{item.previous}</td><td>{item.next}</td><td>{item.by}</td><td>{new Date(item.at).toLocaleString("en-IN")}</td><td>{item.remarks}</td></tr>)}</DataTable></section> : null}
+    <Modal isOpen={filterOpen} onOpenChange={setFilterOpen} size="md" overlayClassName="mis-filter-overlay" className="mis-filter-drawer" aria-label="Invoice filters">
+      <ModalHeader className="mis-filter-header" title="Filters" description="Search invoices and narrow the results." />
+      <ModalBody className="mis-filter-body"><div className="mis-filter-fields">
+        <Input label="Search invoices" aria-label="Search invoices" placeholder="Invoice, customer or opportunity" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="fin-input" />
+        <section className="mis-filter-date-card" aria-label="Invoice issue date range"><div className="mis-filter-date-heading"><div><strong>Issue date</strong><span>{issuedFrom || issuedTo ? `${issuedFrom || "Any date"} – ${issuedTo || "Any date"}` : "All issue dates"}</span></div><Button variant="ghost" size="small" disabled={!issuedFrom && !issuedTo} onClick={() => { setIssuedFrom(""); setIssuedTo(""); }}>Clear</Button></div><div className="fin-invoice-date-range"><Input label="From" aria-label="Issued from" type="date" value={issuedFrom} onChange={setIssuedFrom} fieldClassName="fin-input" /><Input label="To" aria-label="Issued to" type="date" value={issuedTo} onChange={setIssuedTo} fieldClassName="fin-input" /></div></section>
+        <div className="mis-filter-select-grid"><Select label="Status" aria-label="Filter invoice status" selectedKey={filter} className="mis-filter-select" onSelectionChange={key => setFilter(String(key))}><SelectItem id="All statuses">All statuses</SelectItem>{["Draft", "Pending Approval", "Approved", "Issued", "Sent", "Partially Paid", "Paid", "Overdue", "Cancelled"].map(status => <SelectItem key={status} id={status}>{status}</SelectItem>)}</Select></div>
+        <section className="mis-filter-date-card"><strong>Where it came from</strong>{filterSources.map(source => <Checkbox key={source} size="md" isSelected={selectedSources.includes(source)} onChange={checked => setSelectedSources(current => checked ? [...current, source] : current.filter(item => item !== source))}>{source}</Checkbox>)}</section>
+        <section className="mis-filter-date-card"><strong>How late</strong>{lateRanges.map(range => <Checkbox key={range} size="md" isSelected={selectedLateRanges.includes(range)} onChange={checked => setSelectedLateRanges(current => checked ? [...current, range] : current.filter(item => item !== range))}>{range}</Checkbox>)}</section>
+        <section className="mis-filter-date-card"><strong>Customer</strong><div className="fin-invoice-drawer-customer-list">{customerFacets.map(([customer, count]) => <Checkbox key={customer} size="md" className="fin-invoice-customer-facet" isSelected={selectedCustomers.includes(customer)} onChange={checked => setSelectedCustomers(current => checked ? [...current, customer] : current.filter(item => item !== customer))}><span className="fin-invoice-facet-customer"><span>{customer.slice(0, 1).toUpperCase()}</span><span>{customer}</span></span><span className="fin-invoice-facet-count">{count}</span></Checkbox>)}</div></section>
+        <p className="mis-filter-result-count">{activeFilterCount ? `${activeFilterCount} filters active` : "No filters applied"} · {invoiceRows.length} matching invoices</p>
+      </div></ModalBody>
+      <ModalFooter className="mis-filter-footer"><Button variant="secondary" onClick={clearInvoiceFilters}>Clear filters</Button><Button onClick={() => setFilterOpen(false)}>Show results</Button></ModalFooter>
+    </Modal>
     <Modal isOpen={editColumnsOpen} onOpenChange={open => { setEditColumnsOpen(open); if (!open) setViewSection("main"); }} size="wide" overlayClassName="fin-invoice-view-overlay" className="fin-invoice-view-dialog" aria-label={viewSection === "main" ? "Manage invoice view" : `Edit ${viewSection}`}>
       {viewSection === "main" ? <ModalHeader title="Manage View:" className="fin-invoice-view-header" /> : <div className="fin-invoice-view-subheader"><button type="button" onClick={() => setViewSection("main")}><RiArrowLeftSLine aria-hidden="true" />Back</button><h2>{viewSection === "rowHeight" ? "Edit Row Height:" : viewSection === "columnWidth" ? "Edit Column Width:" : viewSection === "columns" ? "Edit Columns:" : viewSection === "filter" ? "Edit Filter:" : "Edit Sort:"}</h2><IconButton icon={RiCloseLine} size="small" aria-label="Close Manage View" title="Close" onClick={() => { setEditColumnsOpen(false); setViewSection("main"); }} /></div>}
       <ModalBody className="fin-invoice-view-body">
         {viewSection === "main" ? <div className="fin-invoice-view-content">
           <div className="fin-invoice-view-card">
             <button type="button" className="fin-invoice-view-row" onClick={copyViewLink}><RiLinkM aria-hidden="true" /><span className="fin-invoice-view-label">Copy Link</span><RiArrowRightSLine aria-hidden="true" /></button>
-            <button type="button" className="fin-invoice-view-row" onClick={() => setShowMetrics(value => !value)}><RiApps2Line aria-hidden="true" /><span className="fin-invoice-view-label">Overview Cards</span><span className="fin-invoice-view-value">{showMetrics ? "Show" : "Hidden"}<RiArrowRightSLine aria-hidden="true" /></span></button>
           </div>
           <div className="fin-invoice-view-card">
             <button type="button" className="fin-invoice-view-row" onClick={() => setViewSection("rowHeight")}><RiLayoutRowLine aria-hidden="true" /><span className="fin-invoice-view-label">Row Height</span><span className="fin-invoice-view-value">{rowHeight}<RiArrowRightSLine aria-hidden="true" /></span></button>
@@ -351,7 +501,7 @@ export function InvoiceWorkspace({ view = "Overview" }: { view?: string }) {
             <button type="button" className="fin-invoice-view-row" onClick={() => setViewSection("filter")}><RiFilter3Line aria-hidden="true" /><span className="fin-invoice-view-label">Filter</span><span className="fin-invoice-view-value">{statusTab}{activeFilterCount ? ` · ${activeFilterCount}` : ""}<RiArrowRightSLine aria-hidden="true" /></span></button>
             <button type="button" className="fin-invoice-view-row" onClick={() => setViewSection("sort")}><RiArrowUpDownLine aria-hidden="true" /><span className="fin-invoice-view-label">Sort</span><span className="fin-invoice-view-value">{sortBy} {sortDescending ? "↓" : "↑"}<RiArrowRightSLine aria-hidden="true" /></span></button>
           </div>
-          <div className="fin-invoice-view-card"><button type="button" className="fin-invoice-view-row" onClick={exportInvoices}><RiDownloadLine aria-hidden="true" /><span className="fin-invoice-view-label">Export .xlsx</span></button></div>
+          {canExportInvoices ? <div className="fin-invoice-view-card"><button type="button" className="fin-invoice-view-row" onClick={exportInvoices}><RiDownloadLine aria-hidden="true" /><span className="fin-invoice-view-label">Export .xlsx</span></button></div> : null}
         </div> : null}
         {viewSection === "rowHeight" ? <div className="fin-invoice-view-content"><div className="fin-invoice-view-card">{[{ name: "Compact", note: "More rows on screen" }, { name: "Default", note: "Balanced for reading" }, { name: "Comfortable", note: "Extra room around each row" }].map(option => <button key={option.name} type="button" className="fin-invoice-view-choice" aria-pressed={rowHeight === option.name} onClick={() => setRowHeight(option.name)}><span><strong>{option.name}</strong><small>{option.note}</small></span>{rowHeight === option.name ? <RiCheckLine aria-hidden="true" /> : null}</button>)}</div></div> : null}
         {viewSection === "columnWidth" ? <div className="fin-invoice-view-content"><div className="fin-invoice-view-card">{[{ name: "Compact", note: "Narrower columns, fewer scrolls" }, { name: "Default", note: "Each column’s standard width" }, { name: "Wide", note: "Roomier columns for long values" }].map(option => <button key={option.name} type="button" className="fin-invoice-view-choice" aria-pressed={columnWidth === option.name} onClick={() => setColumnWidth(option.name)}><span><strong>{option.name}</strong><small>{option.note}</small></span>{columnWidth === option.name ? <RiCheckLine aria-hidden="true" /> : null}</button>)}</div></div> : null}

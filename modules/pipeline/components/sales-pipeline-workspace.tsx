@@ -23,6 +23,7 @@ import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/
 import { brands, initialOpportunities, initialPipelines, initialStages, lostReasons, owners } from "../data";
 import type { Opportunity, PipelineConfig, PipelineStage } from "../types";
 import { ColumnManagerModal } from "@/modules/screen-library/components/column-manager-modal";
+import { ColumnOptions, type ColumnSortDirection } from "@/components/base/table/column-options";
 import { readActiveCrmRole, readTableColumns, savePersonalTableColumns } from "@/modules/screen-library/lib/table-columns";
 import { AdvancedLeadFilters, type LeadAdvancedFilters, type LeadFilterField } from "@/modules/leads/components/advanced-lead-filters";
 import { PipelineManagement } from "./pipeline-management";
@@ -48,6 +49,8 @@ const defaultColumns = opportunityColumns.slice(0, 6).map(column => column.id);
 const formFieldClass = "h-10 border border-border-button-default bg-background-primary-default text-text-primary";
 const STORAGE_KEY = "ifranchise-sales-pipeline-v1";
 const money = (value: number) => `₹${(value / 10000000).toFixed(value >= 10000000 ? 2 : 2)} Cr`;
+function shiftColumn(ids: string[], id: string, direction: -1 | 1) { const from = ids.indexOf(id), to = from + direction; if (from < 0 || to < 0 || to >= ids.length) return ids; const next = [...ids]; [next[from], next[to]] = [next[to], next[from]]; return next; }
+function moveColumnToEdge(ids: string[], id: string, edge: "start" | "end") { const next = ids.filter(column => column !== id); next.splice(edge === "start" ? 0 : next.length, 0, id); return next; }
 const stageName = (stages: PipelineStage[], id: string) => stages.find(stage => stage.id === id)?.name ?? id;
 const stamp = () => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
 const todayKey = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -58,7 +61,7 @@ const stageActionLabels: Record<string, string> = {
   won: "Log onboarding handoff", lost: "View lost details",
 };
 
-export function SalesPipelineWorkspace() {
+export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: string } = {}) {
   const workspaceFade = useScrollFade();
   const workspaceRef = useRef<HTMLDivElement>(null);
   const previousScroll = useRef(0);
@@ -71,12 +74,24 @@ export function SalesPipelineWorkspace() {
   const [undoMove, setUndoMove] = useState<{ before: Opportunity; after: Opportunity } | null>(null);
   const [managingPipeline, setManagingPipeline] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const openedQueryOpportunity = useRef<string | null>(null);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [advancedFilters, setAdvancedFilters] = useState<LeadAdvancedFilters | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [columnIds, setColumnIds] = useState(defaultColumns);
+  const [columnSort, setColumnSort] = useState<{ id: string; direction: Exclude<ColumnSortDirection, null> } | null>(null);
+  const [frozenColumn, setFrozenColumn] = useState<string | null>(null);
   const [profile, setProfile] = useState({ id: "assignment-coordinator", name: "Anitha K" });
-  useEffect(() => { setProfile(readActiveCrmRole()); }, []);
+  useEffect(() => {
+    const syncProfile = () => setProfile(readActiveCrmRole());
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
+  }, []);
   useEffect(() => {
     workspaceRef.current?.scrollTo({ top: detailId || managingPipeline ? 0 : previousScroll.current });
     workspaceFade.reset();
@@ -162,6 +177,14 @@ export function SalesPipelineWorkspace() {
   }, []);
 
   useEffect(() => {
+    if (!opportunityId || !isHydrated || openedQueryOpportunity.current === opportunityId) return;
+    if (!opportunities.some(item => item.id === opportunityId)) return;
+    openedQueryOpportunity.current = opportunityId;
+    setManagingPipeline(false);
+    openDetails(opportunityId);
+  }, [opportunityId, isHydrated, opportunities]);
+
+  useEffect(() => {
     if (isHydrated) window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ opportunities, stages, pipelineName, pipelineDescription, pipelines: pipelineConfigs, activePipelineId }));
   }, [isHydrated, opportunities, stages, pipelineName, pipelineDescription, pipelineConfigs, activePipelineId]);
 
@@ -207,7 +230,11 @@ export function SalesPipelineWorkspace() {
   const selected = opportunities.find(item => item.id === selectedId) ?? null;
   const activeOpportunities = opportunities.filter(item => item.pipelineId === activePipelineId);
   const quickFiltered = activeOpportunities.filter(item => `${item.name} ${item.enquiryId} ${item.brand} ${item.owner}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const filtered = quickFiltered.filter(item => matchesOpportunityFilters(item, advancedFilters, stages));
+  const filtered = quickFiltered.filter(item => matchesOpportunityFilters(item, advancedFilters, stages)).sort((a, b) => {
+    if (!columnSort) return 0;
+    const read = (item: Opportunity) => columnSort.id === "person" ? item.name : columnSort.id === "stage" ? stageName(stages, item.stageId) : String(item[columnSort.id as keyof Opportunity] ?? "");
+    return read(a).localeCompare(read(b), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1);
+  });
   const activeFilterCount = (advancedFilters?.rules.length ?? 0) + (query.trim() ? 1 : 0);
 
   function openDetails(id: string) {
@@ -239,7 +266,7 @@ export function SalesPipelineWorkspace() {
     setUndoMove(null);
     setSelectedId(id ?? null);
     setNotice("");
-    if (kind === "create") setForm({ pipelineId: activePipelineId, name: "", email: "", phone: "", brand: brands[0] ?? "", owner: owners[0] ?? "", source: "Website", value: "7500000", stageId: "new", nextAction: "Log initial contact" });
+    if (kind === "create") setForm({ pipelineId: activePipelineId, name: "", email: "", phone: "", brand: brands[0] ?? "", owner: owners[0] ?? "", source: "Website", value: "7500000", stageId: pipelineConfigs.find(item => item.id === activePipelineId)?.stages[0]?.id ?? "new", nextAction: "Log initial contact" });
     if (kind === "edit" && id) { const opportunity = opportunities.find(item => item.id === id); if (opportunity) setForm({ pipelineId: opportunity.pipelineId, name: opportunity.name, email: opportunity.email, phone: opportunity.phone, brand: opportunity.brand, owner: opportunity.owner, source: opportunity.source, value: String(opportunity.value), stageId: opportunity.stageId, nextAction: opportunity.nextAction }); }
     if (kind === "stage" && id) { const opportunity = opportunities.find(item => item.id === id); if (opportunity) setTargetStage(pipelineStageTransitions(opportunity.stageId, stages)[0] ?? ""); }
     if (kind === "lost") { setLostReason(lostReasons[0]); setOtherReason(""); }
@@ -419,17 +446,15 @@ export function SalesPipelineWorkspace() {
           <p>{pipelineName} · {filtered.length} {filtered.length === 1 ? "opportunity" : "opportunities"}</p>
         </div>
         <div className="sp-toolbar-groups">
-        <div className="sp-header-actions">
-          <Button className="h-10" variant={showOverview ? "primary" : "secondary"} leadingIcon={RiBarChartBoxLine} aria-expanded={showOverview} aria-controls="pipeline-overview" onClick={() => setShowOverview(value => !value)}>Quick overview</Button>
-          <Button className="h-10" leadingIcon={RiAddLine} onClick={() => begin("create")}>Add opportunity</Button>
-        </div>
         <div className="sp-toolbar-actions">
+          <Button iconOnly className="size-10" variant={showOverview ? "primary" : "secondary"} leadingIcon={RiBarChartBoxLine} aria-label="Quick overview" title="Quick overview" aria-expanded={showOverview} aria-controls="pipeline-overview" onClick={() => setShowOverview(value => !value)} />
           <div className="flex gap-1" role="group" aria-label="Pipeline view">
             <Button iconOnly variant={view === "kanban" ? "primary" : "secondary"} className="size-10" leadingIcon={RiStackLine} aria-label="Board view" title="Board view" aria-pressed={view === "kanban"} onClick={() => setView("kanban")} />
             <Button iconOnly variant={view === "list" ? "primary" : "secondary"} className="size-10" leadingIcon={RiFileList3Line} aria-label="List view" title="List view" aria-pressed={view === "list"} onClick={() => setView("list")} />
           </div>
           <Button iconOnly className="size-10" leadingIcon={RiFilter3Line} variant={advancedFiltersOpen || activeFilterCount ? "primary" : "secondary"} aria-label="Advanced filters" title={activeFilterCount ? `Advanced filters · ${activeFilterCount} active` : "Advanced filters"} aria-expanded={advancedFiltersOpen} aria-controls="pipeline-advanced-filters" onClick={() => setAdvancedFiltersOpen(open => !open)} />
-          <Button className="h-10" leadingIcon={RiLayoutColumnLine} variant="secondary" aria-label="Customize columns" title="Customize list columns" onClick={() => { setView("list"); setColumnsOpen(true); }}><span className="sp-toolbar-action-label">Customize columns</span></Button>
+          <Button iconOnly className="size-10" leadingIcon={RiLayoutColumnLine} variant="secondary" aria-label="Customize columns" title="Customize columns" onClick={() => { setView("list"); setColumnsOpen(true); }} />
+          <Button className="h-10" leadingIcon={RiAddLine} onClick={() => begin("create")}>Add opportunity</Button>
         </div>
         </div>
       </div>
@@ -454,8 +479,8 @@ export function SalesPipelineWorkspace() {
             {acceptsDrop && dropStage === stage.id && <div className="sp-drop-hint text-caption-1-semibold" aria-hidden="true">{stage.id === "lost" ? "Drop to add a loss reason" : `Move to ${stage.name}`}</div>}
           </section>;
         })}
-      </div></div></> : <OpportunityList><table className="sp-table" aria-label="Opportunities"><thead><tr>{columnIds.map(id => <th key={id}>{opportunityColumns.find(column => column.id === id)?.name}</th>)}<th aria-label="Actions" /></tr></thead><tbody>{filtered.map(item => <tr key={item.id} className="cursor-pointer hover:bg-background-secondary-hover" onClick={event => { if (!(event.target as HTMLElement).closest("button, a, [role=dialog]")) openDetails(item.id); }}>
-        {columnIds.map(id => <td key={id}>
+      </div></div></> : <OpportunityList><table className="sp-table" aria-label="Opportunities"><thead><tr>{columnIds.map((id, index) => <th key={id} className={frozenColumn === id ? "sp-frozen-column" : undefined}><ColumnOptions label={opportunityColumns.find(column => column.id === id)?.name ?? id} sort={columnSort?.id === id ? columnSort.direction : null} frozen={frozenColumn === id} canHide={id !== "person"} canMoveLeft={index > 0} canMoveRight={index < columnIds.length - 1} onSort={direction => setColumnSort(direction ? { id, direction } : null)} onToggleFreeze={() => { if (frozenColumn === id) setFrozenColumn(null); else { setFrozenColumn(id); setColumnIds(current => moveColumnToEdge(current, id, "start")); } }} onMoveLeft={() => setColumnIds(current => shiftColumn(current, id, -1))} onMoveRight={() => setColumnIds(current => shiftColumn(current, id, 1))} canMoveToStart={index > 0} canMoveToEnd={index < columnIds.length - 1} onMoveToStart={() => setColumnIds(current => moveColumnToEdge(current, id, "start"))} onMoveToEnd={() => setColumnIds(current => moveColumnToEdge(current, id, "end"))} onHide={() => setColumnIds(current => current.length > 1 && id !== "person" ? current.filter(column => column !== id) : current)} /></th>)}<th aria-label="Actions" /></tr></thead><tbody>{filtered.map(item => <tr key={item.id} className="cursor-pointer hover:bg-background-secondary-hover" onClick={event => { if (!(event.target as HTMLElement).closest("button, a, [role=dialog]")) openDetails(item.id); }}>
+        {columnIds.map(id => <td key={id} className={frozenColumn === id ? "sp-frozen-column" : undefined}>
           {id === "person" ? <button className="sp-table-link outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => openDetails(item.id)}><strong>{item.name}</strong><small>{item.enquiryId}</small></button>
             : id === "stage" ? <Chip variant="caption" color="blue">{stageName(stages, item.stageId)}{item.stageId === "rnr" ? ` · ${item.rnrStep}/8` : ""}</Chip>
             : id === "value" ? money(item.value)
@@ -465,8 +490,8 @@ export function SalesPipelineWorkspace() {
         <td className="sp-row-actions"><OpportunityActions name={item.name} isLost={item.stageId === "lost"} onAction={action => handleAction(action, item)} /></td>
       </tr>)}</tbody></table>{filtered.length === 0 ? <div className="sp-no-results">No opportunities match these filters.</div> : null}</OpportunityList>}
       </div>
-      {advancedFiltersOpen && <AdvancedLeadFilters id="pipeline-advanced-filters" fields={filterFields} scope={columnScope} userId={profile.id} title="Filter opportunities by" description="Build and save a focused pipeline view." recordLabel="opportunities" className="sp-advanced-panel" searchPlaceholder="Find a field"
-        contextFilters={<div className="flex flex-col gap-3 border-b border-separator-border pb-4"><Input aria-label="Search opportunities" label="Search opportunities" leadingIcon={RiSearchLine} fieldClassName="border border-border-button-default bg-background-primary-default" placeholder="Search name or enquiry ID" value={query} onChange={setQuery} /><Select label="Pipeline" selectedKey={activePipelineId} onSelectionChange={key => selectPipeline(String(key))} triggerClassName="h-10">{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select><p className="text-caption-1-regular text-text-secondary">Choose the pipeline and search or filter opportunities.</p></div>}
+      {advancedFiltersOpen && <AdvancedLeadFilters id="pipeline-advanced-filters" fields={filterFields} scope={columnScope} userId={profile.id} title="Filter opportunities by" description="Build and save a focused pipeline view." recordLabel="opportunities" className="sp-advanced-panel" drawerClassName="sp-filter-drawer" drawerOverlayClassName="sp-filter-overlay" showFieldSearch={false}
+        contextFilters={<div className="flex flex-col gap-2 border-b border-separator-border pb-3"><Input aria-label="Search opportunities" label="Search opportunities" leadingIcon={RiSearchLine} fieldClassName="border border-border-button-default bg-background-primary-default" placeholder="Search name or enquiry ID" value={query} onChange={setQuery} /><Select label="Pipeline" selectedKey={activePipelineId} onSelectionChange={key => selectPipeline(String(key))} triggerClassName="h-10">{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select></div>}
         initialFilters={advancedFilters} resultCount={filtered.length} activeFilterCount={activeFilterCount}
         countFor={filters => quickFiltered.filter(item => matchesOpportunityFilters(item, filters, stages)).length}
         onApply={setAdvancedFilters} onClear={() => { setAdvancedFilters(null); setQuery(""); }} onClose={() => setAdvancedFiltersOpen(false)} />}
@@ -487,8 +512,12 @@ export function SalesPipelineWorkspace() {
           <Select label="Brand" isRequired triggerClassName="h-10" selectedKey={form.brand} onSelectionChange={key => setForm(current => ({ ...current, brand: String(key) }))}>{brands.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
           <Select label="Assigned to" isRequired triggerClassName="h-10" selectedKey={form.owner} onSelectionChange={key => setForm(current => ({ ...current, owner: String(key) }))}>{owners.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
           <Input label="Expected deal value (₹)" type="number" isRequired fieldClassName={formFieldClass} value={form.value} onChange={value => setForm(current => ({ ...current, value }))} />
-          {modal === "create" ? <Select label="Pipeline" isRequired triggerClassName="h-10" selectedKey={form.pipelineId} onSelectionChange={key => setForm(current => ({ ...current, pipelineId: String(key), stageId: "new" }))}>{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select> : <Input label="Pipeline" isReadOnly fieldClassName={formFieldClass} value={pipelineConfigs.find(item => item.id === form.pipelineId)?.name ?? pipelineName} />}
-          <Input label={modal === "create" ? "Initial stage" : "Pipeline stage"} isReadOnly isRequired fieldClassName={formFieldClass} value={modal === "create" ? "New Opportunity" : stageName(stages, form.stageId)} hint={modal === "create" ? "New opportunities start here." : "Use Update stage to change the stage."} />
+          {modal === "create" ? <Select label="Pipeline" isRequired triggerClassName="h-10" selectedKey={form.pipelineId} onSelectionChange={key => {
+            const pipelineId = String(key);
+            const firstStage = pipelineConfigs.find(item => item.id === pipelineId)?.stages[0]?.id ?? "new";
+            setForm(current => ({ ...current, pipelineId, stageId: firstStage }));
+          }}>{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select> : <Input label="Pipeline" isReadOnly fieldClassName={formFieldClass} value={pipelineConfigs.find(item => item.id === form.pipelineId)?.name ?? pipelineName} />}
+          {modal === "create" ? <Select label="Initial stage" isRequired triggerClassName="h-10" selectedKey={form.stageId} onSelectionChange={key => setForm(current => ({ ...current, stageId: String(key) }))}>{(pipelineConfigs.find(item => item.id === form.pipelineId)?.stages ?? stages).map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select> : <Input label="Pipeline stage" isReadOnly isRequired fieldClassName={formFieldClass} value={stageName(pipelineConfigs.find(item => item.id === form.pipelineId)?.stages ?? stages, form.stageId)} hint="Use Update stage to change the stage." />}
           <Select label="Lead source" isRequired triggerClassName="h-10" selectedKey={form.source} onSelectionChange={key => setForm(current => ({ ...current, source: String(key) }))}>{[...new Set([...originalSources, form.source].filter(Boolean))].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
           <Input label="Next action (optional)" fieldClassName={formFieldClass} value={form.nextAction} onChange={nextAction => setForm(current => ({ ...current, nextAction }))} />
         </div>{notice ? <p className="sp-notice" role="alert">{notice}</p> : null}</ModalBody>
@@ -510,7 +539,7 @@ export function SalesPipelineWorkspace() {
 
 
 
-      {modal === "delete" && selected ? <><ModalBody className="sp-modal-form"><OpportunityModalPerson opportunity={selected} /><p className="sp-delete-copy">This will remove this opportunity and its local prototype history from this browser. This cannot be undone.</p></ModalBody><ModalFooter><Button variant="secondary" onClick={closeModal}>Cancel</Button><Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={deleteOpportunity}>Delete opportunity</Button></ModalFooter></> : null}
+      {modal === "delete" && selected ? <><ModalBody className="sp-modal-form"><OpportunityModalPerson opportunity={selected} /><p className="sp-delete-copy">This will remove this opportunity and its local history from this browser. This cannot be undone.</p></ModalBody><ModalFooter><Button variant="secondary" onClick={closeModal}>Cancel</Button><Button variant="danger" leadingIcon={RiDeleteBinLine} onClick={deleteOpportunity}>Delete opportunity</Button></ModalFooter></> : null}
 
 
 
@@ -558,8 +587,8 @@ function LaneCards({ children }: { children: ReactNode }) {
   return <div className="sp-lane-scroll"><div className="sp-lane-cards" onScroll={fade.onScroll}>{children}</div><ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" /></div>;
 }
 
-function Metric({ icon: IconComponent, label, value, detail, tone }: { icon: typeof RiStackLine; label: string; value: string; detail: string; tone: string }) {
-  return <article className="sp-metric" data-tone={tone}><span><IconComponent /></span><div><small>{label}</small><strong>{value}</strong><p>{detail}</p></div></article>;
+function Metric({ icon: IconComponent, label, value, tone }: { icon: typeof RiStackLine; label: string; value: string; detail: string; tone: string }) {
+  return <article className="sp-metric" data-tone={tone}><span><IconComponent /></span><div><small>{label}</small><strong>{value}</strong></div></article>;
 }
 
 function OpportunityCard({ opportunity, stages, stageLabel, isDragging, onDragStart, onDragEnd, onDetails, onAction }: {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useContext } from "react";
+import type { ReactNode } from "react";
 import {
   Button as RACButton,
   CalendarCell,
@@ -173,6 +174,7 @@ export function MonthPanel({
   bare = false,
   hideHeader = false,
   showToday = false,
+  yearPicker,
 }: {
   offset: number;
   showPrev?: boolean;
@@ -188,6 +190,7 @@ export function MonthPanel({
   hideHeader?: boolean;
   /** Mark today with a dot under its date (the standalone Calendar does). */
   showToday?: boolean;
+  yearPicker?: ReactNode;
 }) {
   const { locale } = useLocale();
   // Works inside either a RangeCalendar (DateRangePicker) or a plain Calendar
@@ -199,7 +202,7 @@ export function MonthPanel({
   const isRange = rangeState != null;
   const panelDate = state ? state.visibleRange.start.add({ months: offset }) : null;
   const title = panelDate
-    ? new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(panelDate.toDate(getLocalTimeZone()))
+    ? new Intl.DateTimeFormat(locale, yearPicker ? { month: "long" } : { month: "long", year: "numeric" }).format(panelDate.toDate(getLocalTimeZone()))
     : "";
   // Two-letter weekdays ("Su", "Mo") only work in Latin scripts: cut down,
   // every Arabic name keeps just its article. Other scripts take the
@@ -223,7 +226,7 @@ export function MonthPanel({
             ) : (
               <span className="size-4" aria-hidden />
             )}
-            <span className="flex-1 text-center text-body-medium text-text-primary">{title}</span>
+            <div className="flex min-w-0 flex-1 items-center justify-center gap-2 text-body-medium text-text-primary"><span>{title}</span>{yearPicker}</div>
             {showNext ? (
               <RACButton
                 slot="next"

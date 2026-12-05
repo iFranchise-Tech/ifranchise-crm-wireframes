@@ -1,6 +1,7 @@
 "use client";
 
 import { Calendar as AriaCalendar, RangeCalendar as AriaRangeCalendar } from "react-aria-components";
+import type { ReactNode } from "react";
 import type {
   CalendarProps as AriaCalendarProps,
   DateValue,
@@ -48,12 +49,15 @@ export interface DateRangeCalendarProps<T extends DateValue>
   /** Mark today with a dot. Default true. */
   showToday?: boolean;
   className?: string;
+  /** Optional control rendered beside the month name in a single-month header. */
+  yearPicker?: ReactNode;
 }
 
 export function DateRangeCalendar<T extends DateValue>({
   visibleMonths = 2,
   showToday = true,
   className,
+  yearPicker,
   ...props
 }: DateRangeCalendarProps<T>) {
   return (
@@ -69,7 +73,7 @@ export function DateRangeCalendar<T extends DateValue>({
             <MonthPanel offset={1} showNext showToday={showToday} />
           </>
         ) : (
-          <MonthPanel offset={0} showPrev showNext showToday={showToday} />
+            <MonthPanel offset={0} showPrev showNext showToday={showToday} yearPicker={yearPicker} />
         )}
       </div>
     </AriaRangeCalendar>

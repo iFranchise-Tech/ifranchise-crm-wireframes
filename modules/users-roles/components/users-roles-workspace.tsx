@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { RiAddLine, RiBarChartBoxLine, RiBuilding2Line, RiCheckboxCircleLine, RiDeleteBinLine, RiFileExcel2Line, RiFilePdf2Line, RiFocus3Line, RiFullscreenExitLine, RiFullscreenLine, RiGroupLine, RiHistoryLine, RiListCheck2, RiMailLine, RiOrganizationChart, RiPauseCircleLine, RiPencilLine, RiPhoneLine, RiShieldCheckLine, RiTeamLine, RiUserAddLine, RiUserForbidLine, RiUserLine, RiZoomInLine, RiZoomOutLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiAddLine, RiBarChartBoxLine, RiBuilding2Line, RiCheckboxCircleLine, RiDeleteBinLine, RiFileExcel2Line, RiFileList3Line, RiFilePdf2Line, RiFilter3Line, RiFocus3Line, RiFullscreenExitLine, RiFullscreenLine, RiGroupLine, RiHistoryLine, RiListCheck2, RiMailLine, RiOrganizationChart, RiPauseCircleLine, RiPencilLine, RiPhoneLine, RiShieldCheckLine, RiTeamLine, RiUserAddLine, RiUserForbidLine, RiUserLine, RiZoomInLine, RiZoomOutLine, type RemixiconComponentType } from "@remixicon/react";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
@@ -24,15 +24,18 @@ import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/
 import { cx } from "@/utils/cx";
 import "./users-roles.css";
 import { initialAudit, initialDepartments, initialDevices, initialRoles, initialUsers } from "../data";
+import { readReportAccessRules, writeReportAccessRules, type ReportAccessRule } from "../report-access";
+import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
 import { portraitFor } from "../portrait";
 import { actions, modules, statuses, type Action, type Audit, type Device, type Role, type User } from "../types";
 
-const sections = ["Users", "Organization hierarchy", "Roles", "Effective access", "Departments", "Teams", "Devices", "Audit history"] as const;
+const sections = ["Users", "Organization hierarchy", "Roles", "Report access", "Effective access", "Departments", "Teams", "Devices", "Audit history"] as const;
 type Section = (typeof sections)[number];
 const sectionIcons: Record<Section, RemixiconComponentType> = {
   Users: RiGroupLine,
   "Organization hierarchy": RiOrganizationChart,
   Roles: RiShieldCheckLine,
+  "Report access": RiFileList3Line,
   "Effective access": RiListCheck2,
   Departments: RiBuilding2Line,
   Teams: RiTeamLine,
@@ -42,11 +45,13 @@ const sectionIcons: Record<Section, RemixiconComponentType> = {
 type DeviceDraft = Device & { originalId?: string };
 type ConfirmState = { title: string; description: string; confirmLabel?: string; apply: (reason: string) => void };
 type AvatarColor = "neutral" | "blue" | "lime" | "pink";
+const reportNames = ["Overview", "Lead generation", "Lead assignment", "Sales pipeline", "Sales performance", "Meetings", "Calling", "Marketing & campaigns", "Meta conversions", "Finance", "Brand performance", "Lost opportunities", "Employee productivity"];
 
 const descriptions: Record<Section, string> = {
   Users: "Manage your people and the access they need.",
   "Organization hierarchy": "See reporting lines, departments and teams at a glance.",
   Roles: "Define responsibilities with clear permission boundaries.",
+  "Report access": "Choose who can view each report and which reports they can export.",
   "Effective access": "See what a person can access, and why.",
   Departments: "Keep each department and its people together.",
   Teams: "See reporting relationships across the company.",
@@ -307,25 +312,6 @@ function HierarchyFact({ icon: Icon, label, value }: { icon: RemixiconComponentT
   return <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-700"><Icon className="size-4" aria-hidden /></span><div className="min-w-0"><p className="text-caption-1-regular text-text-tertiary">{label}</p><p className="truncate text-body-2-medium text-text-primary">{value}</p></div></div>;
 }
 
-function StatusMenu({ label, value, options, onChange }: { label: string; value: string; options: { id: string; text: string; color: ChipColor }[]; onChange: (value: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const current = options.find(option => option.id === value) ?? options[0];
-  return (
-    <Dropdown isOpen={open} onOpenChange={setOpen}>
-      <DropdownTrigger aria-label={label} className="shrink-0 rounded-full">
-        <Chip variant="subtle" color={current.color} className={cx("rounded-full px-3", statusPill(current.id), current.color === "neutral" && "ur-field")}>{current.text}</Chip>
-      </DropdownTrigger>
-      <DropdownPopover aria-label={label} placement="bottom end" className="w-max min-w-56">
-        {options.map(option => (
-          <DropdownItem key={option.id} selected={option.id === value} onSelect={() => { onChange(option.id); setOpen(false); }}>
-            <Chip variant="subtle" color={option.color} className={cx("rounded-full px-3", statusPill(option.id))}>{option.text}</Chip>
-          </DropdownItem>
-        ))}
-      </DropdownPopover>
-    </Dropdown>
-  );
-}
-
 function FilterSelect({ label, value, options, onChange, className, fit = false }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (value: string) => void; className?: string; fit?: boolean }) {
   return (
     <Select aria-label={label} selectedKey={value} onSelectionChange={key => onChange(String(key))} className={cx(fit ? "ur-fit-select w-max max-w-full shrink-0" : "w-44 shrink-0", className)} triggerClassName={cx("ur-field shadow-none", fit ? "w-auto" : "w-full")} popoverClassName={fit ? "ur-fit-popover w-max min-w-(--trigger-width)" : "w-(--trigger-width)"}>
@@ -415,13 +401,22 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   const section = isSection(view) ? view : "Users";
   const [users, setUsers] = useState(initialUsers);
   const [roles, setRoles] = useState(initialRoles);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [reportAccessRules, setReportAccessRules] = useState<ReportAccessRule[]>([]);
+  const [reportAccessTargetType, setReportAccessTargetType] = useState<"Designation" | "Person">("Designation");
+  const [reportAccessTargetId, setReportAccessTargetId] = useState(initialUsers[0]?.designation ?? "");
+  const [reportAccessModules, setReportAccessModules] = useState<string[]>([]);
+  const [reportAccessReports, setReportAccessReports] = useState<string[]>([]);
+  const [reportExportReports, setReportExportReports] = useState<string[]>([]);
   const [devices, setDevices] = useState(initialDevices);
   const [audit, setAudit] = useState(initialAudit);
   const [departments, setDepartments] = useState(initialDepartments);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All statuses");
+  const [employeeFilter, setEmployeeFilter] = useState("All employees");
   const [deptFilter, setDeptFilter] = useState("All departments");
   const [roleFilter, setRoleFilter] = useState("All roles");
+  const [usersFiltersOpen, setUsersFiltersOpen] = useState(false);
   const [managerFilter, setManagerFilter] = useState("All managers");
   const [deviceStatus, setDeviceStatus] = useState("All statuses");
   const [deviceEmployee, setDeviceEmployee] = useState("All employees");
@@ -453,6 +448,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   useEffect(() => {
     setQuery("");
     setFilter("All statuses");
+    setEmployeeFilter("All employees");
     setDeptFilter("All departments");
     setRoleFilter("All roles");
     setManagerFilter("All managers");
@@ -462,6 +458,30 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
     setAuditActor("Anyone");
     setError("");
   }, [section]);
+
+  useEffect(() => {
+    setReportAccessRules(readReportAccessRules());
+    const syncAccessRules = () => setReportAccessRules(readReportAccessRules());
+    window.addEventListener("crm-access-change", syncAccessRules);
+    return () => window.removeEventListener("crm-access-change", syncAccessRules);
+  }, []);
+
+  useEffect(() => {
+    const savedRule = reportAccessRules.find(rule => rule.targetType === reportAccessTargetType && rule.targetId === reportAccessTargetId);
+    setReportAccessModules(savedRule?.modules ?? []);
+    setReportAccessReports(savedRule?.reports ?? []);
+    setReportExportReports(savedRule?.exportReports ?? []);
+  }, [reportAccessRules, reportAccessTargetId, reportAccessTargetType]);
+
+  useEffect(() => {
+    const syncProfile = () => {
+      const profile = readActiveCrmRole();
+      setIsSuperAdmin(profile.id === "ceo" || profile.id === "sumanth" || /ceo|super.?admin/i.test(`${profile.name} ${profile.title}`));
+    };
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    return () => window.removeEventListener("crm-profile-change", syncProfile);
+  }, []);
 
   useEffect(() => {
     const viewport = chartViewportRef.current;
@@ -477,6 +497,26 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   }, [section, hierarchyMode, hierarchyFullscreen, selectedHierarchyId]);
 
   const roleName = (id: string) => roles.find(role => role.id === id)?.name || "Unassigned";
+  const reportAccessTargets = reportAccessTargetType === "Designation"
+    ? Array.from(new Set(users.map(user => user.designation).filter(Boolean))).sort().map(value => ({ id: value, label: value }))
+    : users.map(user => ({ id: user.id, label: `${user.name} · ${user.id}` }));
+  const saveReportAccess = () => {
+    if (!reportAccessTargetId) {
+      setNotice("Choose a designation or person.");
+      return;
+    }
+    const updated = reportAccessRules.filter(rule => rule.targetType !== reportAccessTargetType || rule.targetId !== reportAccessTargetId);
+    updated.push({ id: `${reportAccessTargetType}:${reportAccessTargetId}`, targetType: reportAccessTargetType, targetId: reportAccessTargetId, modules: reportAccessModules, reports: reportAccessReports, exportReports: reportExportReports.filter(name => reportAccessReports.includes(name)) });
+    setReportAccessRules(updated);
+    writeReportAccessRules(updated);
+    setNotice("Report access saved.");
+  };
+  const removeReportAccess = (rule: ReportAccessRule) => {
+    const updated = reportAccessRules.filter(item => item.id !== rule.id);
+    setReportAccessRules(updated);
+    writeReportAccessRules(updated);
+    setNotice("Report access removed.");
+  };
   const ask = (next: ConfirmState) => { setReason(""); setConfirm(next); };
   const log = (action: string, target: string, before: string, after: string, entryReason: string) => {
     setAudit(list => [{ id: `AUD-${Date.now()}`, actor: "CRM administrator", action, target, before, after, date: new Date().toLocaleString("en-IN"), reason: entryReason }, ...list]);
@@ -604,12 +644,14 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
   const blankUser: User = { id: "", name: "", email: "", mobile: "", department: "Sales", designation: "", roleId: "bda", manager: "", team: "", brand: "", status: "Pending Activation", created: "", lastLogin: "Never", avatar: "" };
   const matchesPeople = (user: User) => `${user.name} ${user.id} ${user.email} ${user.department} ${user.designation} ${roleName(user.roleId)}`.toLowerCase().includes(query.toLowerCase());
-  const peopleBase = users.filter(user => (deptFilter === "All departments" || user.department === deptFilter) && (roleFilter === "All roles" || user.roleId === roleFilter) && matchesPeople(user));
+  const peopleBase = users.filter(user => (employeeFilter === "All employees" || user.id === employeeFilter) && (deptFilter === "All departments" || user.department === deptFilter) && (roleFilter === "All roles" || user.roleId === roleFilter));
   const visibleUsers = peopleBase.filter(user => filter === "All statuses" || user.status === filter);
   const statusOptions = [
-    { id: "All statuses", text: `All (${peopleBase.length})`, color: "neutral" as const },
-    ...statuses.map(status => ({ id: status, text: `${status} (${peopleBase.filter(user => user.status === status).length})`, color: statusColor(status) })),
+    { id: "All statuses", label: `All statuses (${peopleBase.length})` },
+    ...statuses.map(status => ({ id: status, label: `${status} (${peopleBase.filter(user => user.status === status).length})` })),
   ];
+  const employeeOptions = [{ id: "All employees", label: "All employees" }, ...users.map(user => ({ id: user.id, label: user.name }))];
+  const activeUsersFilterCount = Number(employeeFilter !== "All employees") + Number(filter !== "All statuses") + Number(deptFilter !== "All departments") + Number(roleFilter !== "All roles");
   const activeUser = users.find(user => user.id === selected) || users[0];
   const visibleDevices = devices.filter(device => {
     const employee = users.find(user => user.id === device.userId);
@@ -661,7 +703,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
   const nav = (
     <nav className="review-navigation ur-sidebar-navigation">
-      {sections.map(item => { const SectionIcon = sectionIcons[item]; return <Link className="review-overview-link" key={item} href={`/library/modules/roles?view=${encodeURIComponent(item)}`} aria-current={section === item ? "page" : undefined}><SectionIcon aria-hidden="true" />{item}</Link>; })}
+      {sections.filter(item => item !== "Report access" || isSuperAdmin).map(item => { const SectionIcon = sectionIcons[item]; return <Link className="review-overview-link" key={item} href={`/library/modules/roles?view=${encodeURIComponent(item)}`} aria-current={section === item ? "page" : undefined}><SectionIcon aria-hidden="true" />{item}</Link>; })}
     </nav>
   );
 
@@ -675,9 +717,10 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                 <h2 className="ur-title">{section}</h2>
                 <p className="ur-lead">{descriptions[section]}</p>
               </div>
-              {section === "Users" && <Button leadingIcon={RiAddLine} onClick={() => { setError(""); setEditUser(blankUser); }}>Add user</Button>}
+              {section === "Users" && <div className="flex shrink-0 items-center gap-2"><span className="ur-filter-action"><IconButton icon={RiFilter3Line} aria-label="User filters" title="Filters" aria-expanded={usersFiltersOpen} className={cx(usersFiltersOpen && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setUsersFiltersOpen(true)} />{activeUsersFilterCount > 0 && <span className="ur-filter-count" aria-label={`${activeUsersFilterCount} active filters`}>{activeUsersFilterCount}</span>}</span><Button leadingIcon={RiAddLine} onClick={() => { setError(""); setEditUser(blankUser); }}>Add user</Button></div>}
               {section === "Organization hierarchy" && <Button variant="secondary" leadingIcon={RiBarChartBoxLine} aria-expanded={showHierarchyOverview} aria-controls="hierarchy-overview" onClick={() => setShowHierarchyOverview(value => !value)}>Quick overview</Button>}
               {section === "Roles" && <Button leadingIcon={RiAddLine} onClick={() => setEditRole({ id: "", name: "", description: "", system: false, grants: [], restrictions: ["Historical records remain protected."], protectedView: false, protectedEdit: false })}>Create role</Button>}
+              {section === "Report access" && isSuperAdmin && <Button leadingIcon={RiCheckboxCircleLine} onClick={saveReportAccess}>Save access</Button>}
               {section === "Devices" && <Button leadingIcon={RiAddLine} onClick={() => { setError(""); setDeviceForm(blankDevice(users[0]?.id || "")); }}>Register device</Button>}
               {section === "Departments" && <Button leadingIcon={RiAddLine} onClick={() => { setError(""); setDepartmentForm(""); }}>Add department</Button>}
             </div>
@@ -692,12 +735,6 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
           {section === "Users" && (
             <Panel scroll>
-              <Toolbar>
-                <SearchField aria-label="Search users" placeholder="Search name, employee ID or role" value={query} onChange={setQuery} className="min-w-48 flex-1" fieldClassName="ur-field" />
-                <StatusMenu label="Account status" value={filter} options={statusOptions} onChange={setFilter} />
-                <FilterSelect fit label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />
-                <FilterSelect fit label="CRM role" value={roleFilter} onChange={setRoleFilter} options={[{ id: "All roles", label: "All roles" }, ...roles.map(role => ({ id: role.id, label: role.name }))]} />
-              </Toolbar>
               <TableScroll>
               <Table className="ur-people" aria-label="Users" onRowAction={key => setDetail(users.find(user => user.id === String(key)) || null)}>
                 <TableHeader columns={userColumns}>
@@ -720,10 +757,23 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                   )}
                 </TableBody>
               </Table>
-              {!visibleUsers.length && <EmptyNote title="No users found" detail="Try another name, department, role or account status." onClear={() => { setQuery(""); setFilter("All statuses"); setDeptFilter("All departments"); setRoleFilter("All roles"); }} />}
+              {!visibleUsers.length && <EmptyNote title="No users found" detail="Try another employee, department, role or account status." onClear={() => { setEmployeeFilter("All employees"); setFilter("All statuses"); setDeptFilter("All departments"); setRoleFilter("All roles"); }} />}
               </TableScroll>
             </Panel>
           )}
+
+          {section === "Users" && <Modal isOpen={usersFiltersOpen} onOpenChange={setUsersFiltersOpen} size="md" className="ur-filter-drawer" overlayClassName="ur-filter-overlay" aria-label="User filters">
+            <ModalHeader title="Filters" description="Choose an employee, account status, department, or role." />
+            <ModalBody className="ur-filter-body">
+              <div className="ur-filter-fields">
+                <div className="ur-filter-field"><span className="text-body-2-medium text-text-primary">Employee</span><FilterSelect className="w-full" label="Employee" value={employeeFilter} onChange={setEmployeeFilter} options={employeeOptions} /></div>
+                <div className="ur-filter-field"><span className="text-body-2-medium text-text-primary">Account status</span><FilterSelect className="w-full" label="Account status" value={filter} onChange={setFilter} options={statusOptions} /></div>
+                <div className="ur-filter-field"><span className="text-body-2-medium text-text-primary">Department</span><FilterSelect className="w-full" label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} /></div>
+                <div className="ur-filter-field"><span className="text-body-2-medium text-text-primary">CRM role</span><FilterSelect className="w-full" label="CRM role" value={roleFilter} onChange={setRoleFilter} options={[{ id: "All roles", label: "All roles" }, ...roles.map(role => ({ id: role.id, label: role.name }))]} /></div>
+              </div>
+            </ModalBody>
+            <ModalFooter className="ur-filter-footer"><Button variant="secondary" onClick={() => { setEmployeeFilter("All employees"); setFilter("All statuses"); setDeptFilter("All departments"); setRoleFilter("All roles"); }}>Clear filters</Button><Button onClick={() => setUsersFiltersOpen(false)}>Done</Button></ModalFooter>
+          </Modal>}
 
           {section === "Organization hierarchy" && (
             <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -824,6 +874,60 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                 </article>
               ))}
             </div>
+          )}
+
+          {section === "Report access" && (
+            isSuperAdmin ? <Panel scroll>
+              <div className="flex flex-col gap-5 p-5">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Select label="Assign access by" selectedKey={reportAccessTargetType} onSelectionChange={key => {
+                    const nextType = String(key) as "Designation" | "Person";
+                    setReportAccessTargetType(nextType);
+                    const options = nextType === "Designation" ? Array.from(new Set(users.map(user => user.designation).filter(Boolean))).sort() : users.map(user => user.id);
+                    setReportAccessTargetId(options[0] ?? "");
+                  }} className="w-full">
+                    <SelectItem id="Designation">Designation</SelectItem>
+                    <SelectItem id="Person">Person</SelectItem>
+                  </Select>
+                  <FilterSelect fit label={reportAccessTargetType} value={reportAccessTargetId} onChange={setReportAccessTargetId} options={reportAccessTargets} />
+                </div>
+                <div className="flex flex-col gap-3">
+                  <div><h3 className="text-headline-medium text-text-primary">Module access</h3><p className="mt-1 text-body-2-regular text-text-secondary">Select the areas this designation or person can open.</p></div>
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-separator-border p-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {modules.map(moduleName => <Checkbox key={moduleName} size="sm" isSelected={reportAccessModules.includes(moduleName)} onChange={checked => setReportAccessModules(list => checked ? [...list, moduleName] : list.filter(item => item !== moduleName))}>{moduleName}</Checkbox>)}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <h3 className="text-headline-medium text-text-primary">Report permissions</h3>
+                    <p className="mt-1 text-body-2-regular text-text-secondary">Choose which reports this access group can open and export. Export permission is separate for each report.</p>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-2 text-caption-1-semibold text-text-tertiary">
+                    <span>Report</span><span>Can view</span><span>Can export</span>
+                  </div>
+                  <div className="flex max-h-[50vh] flex-col overflow-y-auto rounded-xl border border-separator-border">
+                    {reportNames.map(name => <div key={name} className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-3 last:border-0">
+                      <span className="text-body-medium text-text-primary">{name}</span>
+                      <Checkbox size="sm" aria-label={`Allow viewing ${name}`} isSelected={reportAccessReports.includes(name)} onChange={checked => {
+                        setReportAccessReports(list => checked ? [...list, name] : list.filter(item => item !== name));
+                        if (!checked) setReportExportReports(list => list.filter(item => item !== name));
+                      }} />
+                      <Checkbox size="sm" aria-label={`Allow exporting ${name}`} isSelected={reportExportReports.includes(name)} isDisabled={!reportAccessReports.includes(name)} onChange={checked => setReportExportReports(list => checked ? [...list, name] : list.filter(item => item !== name))} />
+                    </div>)}
+                  </div>
+                </div>
+                {reportAccessRules.length > 0 && <div className="flex flex-col gap-3 border-t border-separator-border pt-4">
+                  <h3 className="text-headline-medium text-text-primary">Saved access</h3>
+                  {reportAccessRules.map(rule => {
+                    const targetLabel = rule.targetType === "Person" ? users.find(user => user.id === rule.targetId)?.name ?? rule.targetId : rule.targetId;
+                    return <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator-border px-4 py-3">
+                      <div className="flex min-w-0 flex-col gap-1"><strong className="text-body-medium text-text-primary">{targetLabel}</strong><span className="text-caption-1-regular text-text-tertiary">{rule.targetType} · {rule.modules.length} modules · {rule.reports.length} reports · {rule.exportReports.length} exports</span></div>
+                      <Button variant="secondary" size="small" leadingIcon={RiDeleteBinLine} onClick={() => removeReportAccess(rule)}>Remove</Button>
+                    </div>;
+                  })}
+                </div>}
+              </div>
+            </Panel> : <Panel><div className="p-5 text-body-regular text-text-secondary">Only CEO / Super Admin can manage module and report access.</div></Panel>
           )}
 
           {section === "Effective access" && activeUser && (

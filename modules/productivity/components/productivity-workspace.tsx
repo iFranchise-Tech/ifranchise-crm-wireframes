@@ -34,7 +34,7 @@ import type { Meeting } from "@/modules/meetings/types";
 import { updateNotifications, useNotifications } from "@/modules/notifications/store";
 import { cx } from "@/utils/cx";
 import { activityEvent, activeEmployees, useProductivityStore } from "../store";
-import type { ActivityEvent, BreakKind, BreakSession, Policy, ProductivityException, ProductivityStatus, Schedule, ScheduleAdjustment } from "../types";
+import type { ActivityEvent, BreakKind, BreakSession, Policy, ProductivityException, ProductivityState, ProductivityStatus, Schedule, ScheduleAdjustment } from "../types";
 import "./productivity.css";
 
 const sections = ["Overview", "My Productivity", "Availability & Schedule", "Break & Lunch Management", "Activity & Reports", "Meeting & Calling Activity", "Exceptions & Compliance", "Productivity Policies"] as const;
@@ -45,12 +45,32 @@ const statusOptions: ProductivityStatus[] = ["Available", "On Call", "In Meeting
 const breakKinds: BreakKind[] = ["First-half break", "Lunch", "Second-half break"];
 const byPrefixAndName = { fas: { "mug-hot": faMugHot, utensils: faUtensils } };
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const fmtTime = (value?: string | number, options: Intl.DateTimeFormatOptions = {}) => value ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", ...options }).format(new Date(value)) : "—";
-const fmtDateTime = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+const fmtTime = (value?: string | number, options: Intl.DateTimeFormatOptions = {}) => value ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", ...options }).format(new Date(value)).replace(/\b(am|pm)\b/i, period => period.toUpperCase()) : "—";
+const fmtDateTime = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value)).replace(/\b(am|pm)\b/i, period => period.toUpperCase());
 const dayStart = (value = Date.now()) => { const date = new Date(value); const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date); return parts; };
 const clockMinutes = (time: string) => { const [hours, minutes] = time.split(":").map(Number); return hours * 60 + minutes; };
 const clockTime = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-const localClock = (value: string | number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+const timeLabel = (value: string) => { const [hour, minute] = value.split(":").map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`; };
+const timeRangeLabel = (start: string, end: string) => {
+  const [startHour, startMinute] = start.split(":").map(Number);
+  const samePeriod = (startHour >= 12) === (Number(end.split(":")[0]) >= 12);
+  const compactStart = `${startHour % 12 || 12}:${String(startMinute).padStart(2, "0")}`;
+  return samePeriod ? `${compactStart}–${timeLabel(end)}` : `${timeLabel(start)}–${timeLabel(end)}`;
+};
+const localClock = (value: string | number) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value)).replace(/\b(am|pm)\b/i, period => period.toUpperCase());
+const durationClock = (totalSeconds: number) => {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  return `${String(Math.floor(seconds / 3600)).padStart(2, "0")}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+};
+const breakTimeOverrideKey = (employeeId: string, date = today()) => `${date}:${employeeId}`;
+function scheduledBreakTime(state: ProductivityState, employeeId: string, kind: BreakKind, date = today()) {
+  const override = state.breakScheduleOverrides?.[breakTimeOverrideKey(employeeId, date)]?.[kind];
+  if (kind === "Second-half break") {
+    const lunchTime = state.breakScheduleOverrides?.[breakTimeOverrideKey(employeeId, date)]?.Lunch ?? state.policy.lunchTime;
+    return clockTime(clockMinutes(lunchTime) + state.policy.lunchMinutes + state.policy.minimumGapMinutes);
+  }
+  return override ?? (kind === "First-half break" ? state.policy.firstBreakTime : state.policy.lunchTime);
+}
 const durationLabel = (minutes: number) => `${Math.floor(Math.max(0, minutes) / 60)}h ${Math.max(0, minutes) % 60}m`;
 const statusTone = (status: string): ChipColor => status === "Available" || status === "Completed" || status === "Approved" || status === "Reviewed" ? "lime" : status === "On Call" || status === "In Meeting" ? "blue" : status === "Away" || status === "Pending review" || status === "Open" || status === "Overrun" ? "yellow" : status === "Offline" || status === "Declined" ? "neutral" : status === "Clarification requested" ? "rose" : "neutral";
 
@@ -113,7 +133,6 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
   const [correctionProposed, setCorrectionProposed] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
   const [adjustmentMeeting, setAdjustmentMeeting] = useState<Meeting | null>(null);
-  const [adjustmentReason, setAdjustmentReason] = useState("");
   const [selectedAdjustmentId, setSelectedAdjustmentId] = useState("");
   const [adjustmentReviewNote, setAdjustmentReviewNote] = useState("");
   const notifiedBreakEvents = useRef(new Set<string>());
@@ -174,7 +193,7 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
   }, [section, visibleSections]);
 
   function showNotice(message: string) { setNotice(message); }
-  function openAdjustmentRequest(meeting: Meeting) { setAdjustmentMeeting(meeting); setAdjustmentReason(""); setDialog("adjustment"); }
+  function openAdjustmentRequest(meeting: Meeting | null) { setAdjustmentMeeting(meeting); setDialog("adjustment"); }
   function notify(title: string, body: string, employeeId = activeEmployeeId) {
     const employee = activeEmployees.find(item => item.id === employeeId);
     updateNotifications(current => ({ ...current, notices: [{ id: `NT-PROD-${crypto.randomUUID().slice(0, 8)}`, title, body, category: "HR", at: new Date().toISOString(), unread: true, recipient: employee?.name ?? "HR team", recordId: employeeId, href: "/library/modules/productivity", priority: "Normal", module: "Employee Productivity", sourceEventId: `PRODUCTIVITY-${crypto.randomUUID()}` }, ...current.notices] }));
@@ -205,9 +224,10 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
   function setPage(next: Section) { setSection(next); setNotice(""); setSearch(""); setEmployeeFilter("all"); setDepartmentFilter("all"); setTeamFilter("all"); }
   function changeStatus(next: ProductivityStatus, note = "") {
     if (!state || !ownEmployee) return;
-    if (next === "On Break" || next === "Lunch") { showNotice("Use the break or lunch timer to record these statuses."); return; }
-    if (activeBreak && !["On Break", "Lunch"].includes(next)) { showNotice("End the active break or lunch before changing status."); return; }
-    update(current => ({ ...current, statuses: { ...current.statuses, [ownEmployee.id]: next }, statusHistory: [{ id: `ST-${crypto.randomUUID().slice(0, 8)}`, employeeId: ownEmployee.id, status: next, at: new Date().toISOString(), source: "Manual", note }, ...current.statusHistory], activity: [activityEvent(ownEmployee.id, `Status changed to ${next}`, "Status change", note || "Updated by employee", "Manual"), ...current.activity] }));
+    if (state.statuses[ownEmployee.id] === next) return;
+    if (!activeBreak && (next === "On Break" || next === "Lunch")) { showNotice("Use the break or lunch timer to record these statuses."); return; }
+    if (activeBreak && (next === "On Break" || next === "Lunch") && next !== (activeBreak.kind === "Lunch" ? "Lunch" : "On Break")) { showNotice("The active break controls this status until it ends."); return; }
+    update(current => ({ ...current, breaks: activeBreak && !["On Break", "Lunch"].includes(next) ? current.breaks.map(item => item.id === activeBreak.id ? { ...item, previousStatus: next } : item) : current.breaks, statuses: { ...current.statuses, [ownEmployee.id]: next }, statusHistory: [{ id: `ST-${crypto.randomUUID().slice(0, 8)}`, employeeId: ownEmployee.id, status: next, at: new Date().toISOString(), source: "Manual", note }, ...current.statusHistory], activity: [activityEvent(ownEmployee.id, `Status changed to ${next}`, "Status change", note || "Updated by employee", "Manual"), ...current.activity] }));
     if (state.notificationPreferences.statusChanged) notify("Employee status changed", `${ownEmployee.name} is now ${next}.`);
     showNotice("Your status was updated."); setDialog(null);
   }
@@ -221,9 +241,9 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
     if (!schedule.workingDays.includes(dayIndex)) return "This is not a scheduled working day.";
     const localClock = new Intl.DateTimeFormat("en-GB", { timeZone: schedule.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(current);
     const minute = clockMinutes(localClock);
-    if (minute < clockMinutes(schedule.startTime) || minute >= clockMinutes(schedule.endTime)) return `Available during your scheduled hours (${schedule.startTime}–${schedule.endTime}).`;
-    const scheduledTime = kind === "First-half break" ? state.policy.firstBreakTime : kind === "Lunch" ? state.policy.lunchTime : state.policy.secondBreakTime;
-    if (minute < clockMinutes(scheduledTime)) return `Available from ${scheduledTime}.`;
+    if (minute < clockMinutes(schedule.startTime) || minute >= clockMinutes(schedule.endTime)) return `Available during your scheduled hours (${timeLabel(schedule.startTime)}–${timeLabel(schedule.endTime)}).`;
+    const scheduledTime = scheduledBreakTime(state, employeeId, kind);
+    if (minute < clockMinutes(scheduledTime)) return `Available from ${timeLabel(scheduledTime)}.`;
     if (minute + breakPolicy(kind) > clockMinutes(schedule.endTime)) return "This break must fit within your working hours.";
     if (state.breaks.some(item => item.employeeId === employeeId && !item.endAt)) return "End the active break or lunch first.";
     const startedToday = state.breaks.some(item => item.employeeId === employeeId && item.kind === kind && dayStart(Date.parse(item.startAt)) === today());
@@ -301,20 +321,59 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
     notify(`Correction request ${status.toLowerCase()}`, `${correction?.field} · original record retained.`, correction?.employeeId);
     setDialog(null); setCorrectionReviewNote(""); showNotice(`Correction request ${status.toLowerCase()}. Original activity was retained.`);
   }
-  function requestAdjustment(meeting: Meeting | null, kind: BreakKind, newStartTime: string) {
-    if (!state || !meeting || !adjustmentReason.trim()) { showNotice("Add a reason for the schedule adjustment."); return; }
-    const employeeId = profileEmployeeId(meeting.assignedTo);
-    const minutes = kind === "First-half break" ? state.policy.firstBreakMinutes : kind === "Lunch" ? state.policy.lunchMinutes : state.policy.secondBreakMinutes;
-    const scheduledTime = kind === "First-half break" ? state.policy.firstBreakTime : kind === "Lunch" ? state.policy.lunchTime : state.policy.secondBreakTime;
+  function applyLunchSchedule(meeting: Meeting | null, newStartTime: string, reason: string) {
+    if (!state || (!ownEmployee && !meeting)) return;
+    if (!reason.trim()) { showNotice("Add a reason before scheduling lunch."); return; }
+    const targetEmployee = meeting ? activeEmployees.find(item => item.name === meeting.assignedTo) : ownEmployee;
+    if (!targetEmployee) { showNotice("The employee assigned to this meeting could not be found."); return; }
+    const employeeId = targetEmployee.id;
+    const date = today();
     const employeeSchedule = state.schedules.find(item => item.employeeId === employeeId);
-    const date = dayStart(Date.parse(meeting.startAt));
+    const minutes = state.policy.lunchMinutes;
     const start = Date.parse(`${date}T${newStartTime}:00+05:30`);
     const end = start + minutes * 60_000;
-    const meetingEnd = Date.parse(meeting.startAt) + meeting.duration * 60_000;
-    if (!employeeSchedule || start < meetingEnd + state.policy.minimumGapMinutes * 60_000 || end > Date.parse(`${date}T${employeeSchedule.endTime}:00+05:30`)) { showNotice("Choose a time after the meeting and within your working hours."); return; }
-    const proposed = `${kind} · ${fmtTime(start)} · ${minutes}m`;
-    update(current => ({ ...current, adjustments: [{ id: `ADJ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, employeeId, meetingId: meeting.id, original: `${kind} · ${scheduledTime} · ${minutes}m`, proposed, reason: adjustmentReason.trim(), status: "Pending review", createdAt: new Date().toISOString() }, ...current.adjustments] }));
-    setDialog(null); setAdjustmentMeeting(null); setAdjustmentReason("");
+    const shiftStart = employeeSchedule ? Date.parse(`${date}T${employeeSchedule.startTime}:00+05:30`) : 0;
+    const shiftEnd = employeeSchedule ? Date.parse(`${date}T${employeeSchedule.endTime}:00+05:30`) : 0;
+    if (!employeeSchedule || start < shiftStart || end > shiftEnd) { showNotice("Choose a lunch time within your working hours."); return; }
+    if (start <= (now || Date.now())) { showNotice("Choose a future lunch time."); return; }
+    if (state.breaks.some(item => item.employeeId === employeeId && item.kind === "Lunch" && dayStart(Date.parse(item.startAt)) === date)) { showNotice("Lunch has already started today."); return; }
+
+    const firstBreak = state.breaks.find(item => item.employeeId === employeeId && item.kind === "First-half break" && dayStart(Date.parse(item.startAt)) === date);
+    const firstBreakEnd = firstBreak?.endAt ? Date.parse(firstBreak.endAt) : Date.parse(`${date}T${state.policy.firstBreakTime}:00+05:30`) + state.policy.firstBreakMinutes * 60_000;
+    if (start < firstBreakEnd + state.policy.minimumGapMinutes * 60_000) { showNotice("Keep the required gap after your first-half break."); return; }
+
+    const dayMeetings = meetingsForEmployee(employeeId).filter(item => dayStart(Date.parse(item.startAt)) === date && !["Cancelled", "Postponed"].includes(item.status));
+    const meetingConflict = dayMeetings.find(item => {
+      const meetingStart = Date.parse(item.startAt);
+      const meetingEnd = meetingStart + item.duration * 60_000;
+      return start < meetingEnd && end > meetingStart;
+    });
+    if (meetingConflict) { showNotice("Choose a lunch time that does not overlap a meeting."); return; }
+    if (meeting && !dayMeetings.some(item => item.id === meeting.id)) { showNotice("Choose a meeting scheduled for today."); return; }
+
+    const secondStart = clockTime(clockMinutes(newStartTime) + minutes + state.policy.minimumGapMinutes);
+    const secondEnd = clockMinutes(secondStart) + state.policy.secondBreakMinutes;
+    if (secondEnd > clockMinutes(employeeSchedule.endTime)) { showNotice("This lunch time leaves no room for your second-half break."); return; }
+    const secondStartAt = Date.parse(`${date}T${secondStart}:00+05:30`);
+    const secondConflict = dayMeetings.find(item => {
+      const meetingStart = Date.parse(item.startAt);
+      const meetingEnd = meetingStart + item.duration * 60_000;
+      return secondStartAt < meetingEnd && secondStartAt + state.policy.secondBreakMinutes * 60_000 > meetingStart;
+    });
+    if (secondConflict) { showNotice("Choose a lunch time that leaves your second-half break clear of meetings."); return; }
+
+    const at = new Date().toISOString();
+    const key = breakTimeOverrideKey(employeeId, date);
+    const proposed = `Lunch · ${timeLabel(newStartTime)} · ${minutes} min`;
+    update(current => ({
+      ...current,
+      breakScheduleOverrides: { ...current.breakScheduleOverrides, [key]: { ...current.breakScheduleOverrides?.[key], Lunch: newStartTime } },
+      adjustments: [{ id: `ADJ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, employeeId, meetingId: meeting?.id ?? "", original: `Lunch · ${timeLabel(scheduledBreakTime(current, employeeId, "Lunch"))} · ${minutes} min`, proposed, reason: reason.trim(), status: "Approved", createdAt: at }, ...current.adjustments],
+      activity: [activityEvent(employeeId, "Lunch schedule updated", "Break schedule", `${proposed} · ${reason.trim()} · second-half break ${timeLabel(secondStart)}`, "Manual"), ...current.activity],
+    }));
+    setDialog(null); setAdjustmentMeeting(null);
+    notify("Lunch scheduled", `${timeLabel(newStartTime)}–${timeLabel(clockTime(clockMinutes(newStartTime) + minutes))}. Second-half break at ${timeLabel(secondStart)}.`, employeeId);
+    showNotice(`Lunch scheduled for ${timeLabel(newStartTime)}. Your second-half break follows after the required gap.`);
   }
   function reviewAdjustment(id: string, status: "Approved" | "Declined") {
     if (!state || !adjustmentReviewNote.trim()) { showNotice("Add a review note before resolving this request."); return; }
@@ -323,10 +382,11 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
     setDialog(null); setAdjustmentReviewNote(""); showNotice(`Schedule adjustment ${status.toLowerCase()}. The original schedule is unchanged.`);
   }
   function savePolicy() {
-    const breakTimes = [policyDraft.firstBreakTime, policyDraft.lunchTime, policyDraft.secondBreakTime].map(clockMinutes);
+    const secondBreakTime = clockTime(clockMinutes(policyDraft.lunchTime) + Number(policyDraft.lunchMinutes) + Number(policyDraft.minimumGapMinutes));
+    const breakTimes = [policyDraft.firstBreakTime, policyDraft.lunchTime, secondBreakTime].map(clockMinutes);
     const breakDurations = [policyDraft.firstBreakMinutes, policyDraft.lunchMinutes, policyDraft.secondBreakMinutes].map(Number);
     if (!state || !policyDraft.name.trim() || clockMinutes(policyDraft.workingStart) >= clockMinutes(policyDraft.workingEnd) || !policyDraft.workingDays.length || breakTimes.some(time => time <= clockMinutes(policyDraft.workingStart) || time >= clockMinutes(policyDraft.workingEnd)) || breakTimes.some((time, index) => index > 0 && time <= breakTimes[index - 1]) || breakDurations.some(value => !Number.isFinite(value) || value <= 0) || !Number.isFinite(Number(policyDraft.minimumGapMinutes)) || Number(policyDraft.minimumGapMinutes) < 0 || !Number.isFinite(Number(policyDraft.breakEndingSoonMinutes)) || Number(policyDraft.breakEndingSoonMinutes) <= 0) { showNotice("Check the policy name, hours, ordered break times, durations and working days."); return; }
-    const policy = { ...state.policy, ...policyDraft, firstBreakMinutes: Number(policyDraft.firstBreakMinutes), lunchMinutes: Number(policyDraft.lunchMinutes), secondBreakMinutes: Number(policyDraft.secondBreakMinutes), minimumGapMinutes: Number(policyDraft.minimumGapMinutes), breakEndingSoonMinutes: Number(policyDraft.breakEndingSoonMinutes), version: state.policy.version + 1, updatedAt: new Date().toISOString(), updatedBy: activeProfileName };
+    const policy = { ...state.policy, ...policyDraft, secondBreakTime, firstBreakMinutes: Number(policyDraft.firstBreakMinutes), lunchMinutes: Number(policyDraft.lunchMinutes), secondBreakMinutes: Number(policyDraft.secondBreakMinutes), minimumGapMinutes: Number(policyDraft.minimumGapMinutes), breakEndingSoonMinutes: Number(policyDraft.breakEndingSoonMinutes), version: state.policy.version + 1, updatedAt: new Date().toISOString(), updatedBy: activeProfileName };
     update(current => ({ ...current, policyHistory: [current.policy, ...current.policyHistory], policy, schedules: current.schedules.map(schedule => schedule.source === "Policy" ? { ...schedule, startTime: policy.workingStart, endTime: policy.workingEnd, workingDays: policy.workingDays, effectiveFrom: policy.effectiveFrom } : schedule) }));
     const eventRules = [{ key: "breakEndingSoon", name: "Break ending soon", timing: `${policy.breakEndingSoonMinutes} minutes before` }, { key: "breakExceeded", name: "Break duration exceeded", timing: "When permitted duration expires" }, { key: "lunchEndingSoon", name: "Lunch ending soon", timing: `${policy.breakEndingSoonMinutes} minutes before` }, { key: "lunchExceeded", name: "Lunch duration exceeded", timing: "When permitted duration expires" }, { key: "scheduleUpdated", name: "Employee schedule updated", timing: "On schedule change" }, { key: "meetingConflict", name: "Meeting conflict detected", timing: "On conflict detection" }];
     updateNotifications(current => ({ ...current, rules: eventRules.reduce((rules, event) => {
@@ -342,28 +402,26 @@ export function ProductivityWorkspace({ view = "Overview" }: { view?: string }) 
 
   const employeeNavLabels: Partial<Record<Section, string>> = { Overview: "Dashboard", "Break & Lunch Management": "Breaks & Lunch", "Activity & Reports": "Activity & Reports" };
   const nav = <nav className="review-navigation prod-navigation" aria-label="Employee Productivity navigation">{visibleSections.map(item => <a key={item} className="review-overview-link" href={`/library/modules/productivity?view=${encodeURIComponent(item)}`} aria-current={section === item ? "page" : undefined} onClick={event => { event.preventDefault(); setPage(item); }}><span>{item === "Break & Lunch Management" ? "Breaks & Lunch" : role === "Employee" ? employeeNavLabels[item] ?? item : item}</span></a>)}</nav>;
-  const toolbar = <div className="prod-toolbar flex items-center gap-2"><span className="text-caption-1-regular text-text-tertiary">View as</span><Select aria-label="Preview role" selectedKey={role} onSelectionChange={key => setRole(String(key) as RoleView)} className="w-52" triggerClassName="h-9">{(["Employee", "Reporting Manager", "MIS / Operations", "HR", "CEO / Super Admin"] as RoleView[]).map(item => <SelectItem key={item} id={item}>{displayRole(item)}</SelectItem>)}</Select></div>;
   const meetingActivityActions = <div className="prod-page-actions"><Button size="small" variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showMeetingOverview ? "Hide overview KPIs" : "Show overview KPIs"} title={showMeetingOverview ? "Hide overview KPIs" : "Show overview KPIs"} aria-expanded={showMeetingOverview} aria-controls="meeting-activity-kpis" onClick={() => setShowMeetingOverview(value => !value)} /><Button size="small" variant={showMeetingFilters ? "primary" : "secondary"} iconOnly leadingIcon={RiFilter3Line} aria-label="Open meeting filters" title="Open meeting filters" aria-expanded={showMeetingFilters} onClick={() => setShowMeetingFilters(true)} /></div>;
   const title = section;
-  const breakMeeting = (ownEmployee ? meetingsForEmployee(ownEmployee.id).find(meeting => dayStart(Date.parse(meeting.startAt)) === today() && !["Cancelled", "Postponed"].includes(meeting.status)) : undefined) ?? visibleMeetings.find(meeting => dayStart(Date.parse(meeting.startAt)) === today() && !["Cancelled", "Postponed"].includes(meeting.status)) ?? visibleMeetings.find(meeting => !["Cancelled", "Postponed"].includes(meeting.status));
 
-  return <DirectionProvider locale="en-US"><ReviewShell className="productivity-shell" moduleName="Employee Productivity" moduleDropdownLabelClassName="whitespace-nowrap text-caption-2-semibold tracking-tight" icon="clock" subtitle="Availability & workday" overviewHref="/library/modules/productivity?view=Overview" title={title} navigation={nav} moduleDropdown controls={toolbar}>
+  return <DirectionProvider locale="en-US"><ReviewShell className="productivity-shell" moduleName="Employee Productivity" moduleDropdownLabelClassName="whitespace-nowrap text-caption-2-semibold tracking-tight" icon="clock" subtitle="Availability & workday" overviewHref="/library/modules/productivity?view=Overview" title={title} navigation={nav} moduleDropdown>
     <main className="prod-page flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5 text-text-primary sm:p-6">
-      {section !== "Activity & Reports" && section !== "Exceptions & Compliance" && <header className="prod-page-heading"><div><h2 className="text-title-2-medium">{role === "Employee" && section === "Overview" ? "Productivity dashboard" : section}</h2><p className="mt-1 text-body-regular text-text-secondary">{role === "Employee" && section === "Overview" ? "Your priorities, progress and activity for the day." : sectionDescription(section, role)}</p></div><div className="flex items-center gap-2">{section === "Meeting & Calling Activity" ? meetingActivityActions : section === "Availability & Schedule" ? <Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" aria-label="Select date" type="date" value={dateFilter} onChange={setDateFilter} className="w-44" /> : section === "Break & Lunch Management" ? <Button variant="secondary" leadingIcon={RiCalendarEventLine} disabled={!breakMeeting} onClick={() => breakMeeting && openAdjustmentRequest(breakMeeting)}>Adjust for a meeting</Button> : role === "Employee" && section === "Overview" ? <><Button variant="secondary" leadingIcon={RiCalendarEventLine} onClick={() => { setDateFilter(today()); setActivityReportsTab("activity"); setPage("Activity & Reports"); }}>{new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${today()}T12:00:00+05:30`))}</Button><Button variant="secondary" leadingIcon={RiFileChartLine} onClick={() => { setActivityReportsTab("reports"); setPage("Activity & Reports"); }}>View reports</Button><Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showEmployeeOverviewMetrics ? "Hide quick overview" : "Show quick overview"} aria-pressed={showEmployeeOverviewMetrics} title={showEmployeeOverviewMetrics ? "Hide quick overview" : "Show quick overview"} onClick={() => setShowEmployeeOverviewMetrics(value => !value)} /></> : role !== "Employee" && section === "Overview" ? <Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showManagerOverviewMetrics ? "Hide overview" : "Show overview"} title={showManagerOverviewMetrics ? "Hide overview" : "Show overview"} aria-expanded={showManagerOverviewMetrics} aria-controls="manager-overview-summary" onClick={() => setShowManagerOverviewMetrics(value => !value)} /> : <>{section === "My Productivity" && !isReadOnly && <Button leadingIcon={RiEditLine} variant="secondary" onClick={() => { setStatusDraft(state?.statuses[ownEmployee?.id ?? ""] ?? "Available"); setStatusNote(""); setDialog("status"); }}>Update status</Button>}</>}</div></header>}
-      {error && <div className="prod-notice" role="alert">{error}</div>}{notice && <div className="prod-notice" role="status"><RiCheckLine className="size-4" />{notice}</div>}
+      {section !== "Activity & Reports" && section !== "Exceptions & Compliance" && <header className="prod-page-heading"><div><h2 className="text-title-2-medium">{role === "Employee" && section === "Overview" ? "Productivity dashboard" : section}</h2><p className="mt-1 text-body-regular text-text-secondary">{role === "Employee" && section === "Overview" ? "Your priorities, progress and activity for the day." : sectionDescription(section, role)}</p></div><div className="flex items-center gap-2">{section === "Meeting & Calling Activity" ? meetingActivityActions : section === "Availability & Schedule" ? <Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" aria-label="Select date" type="date" value={dateFilter} onChange={setDateFilter} className="w-44" /> : section === "Break & Lunch Management" ? <Button variant="secondary" leadingIcon={RiCalendarEventLine} onClick={() => openAdjustmentRequest(null)}>Schedule lunch</Button> : role === "Employee" && section === "Overview" ? <><Button variant="secondary" leadingIcon={RiCalendarEventLine} onClick={() => { setDateFilter(today()); setActivityReportsTab("activity"); setPage("Activity & Reports"); }}>{new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${today()}T12:00:00+05:30`))}</Button><Button variant="secondary" leadingIcon={RiFileChartLine} onClick={() => { setActivityReportsTab("reports"); setPage("Activity & Reports"); }}>View reports</Button><Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showEmployeeOverviewMetrics ? "Hide quick overview" : "Show quick overview"} aria-pressed={showEmployeeOverviewMetrics} title={showEmployeeOverviewMetrics ? "Hide quick overview" : "Show quick overview"} onClick={() => setShowEmployeeOverviewMetrics(value => !value)} /></> : role !== "Employee" && section === "Overview" ? <Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={showManagerOverviewMetrics ? "Hide overview" : "Show overview"} title={showManagerOverviewMetrics ? "Hide overview" : "Show overview"} aria-expanded={showManagerOverviewMetrics} aria-controls="manager-overview-summary" onClick={() => setShowManagerOverviewMetrics(value => !value)} /> : <>{section === "My Productivity" && !isReadOnly && <Button leadingIcon={RiEditLine} variant="secondary" onClick={() => { setStatusDraft(state?.statuses[ownEmployee?.id ?? ""] ?? "Available"); setStatusNote(""); setDialog("status"); }}>Update status</Button>}</>}</div></header>}
+      {error && <div className="prod-notice is-error" role="alert">{error}</div>}{notice && <div className="prod-notice is-success" role="status"><RiCheckLine className="size-4" />{notice}</div>}
       {!ready || !state ? <section className="prod-panel p-8 text-body-regular text-text-secondary">Loading productivity workspace…</section> : <>
         {section === "Overview" && <Overview role={role} employee={ownEmployee} state={state} now={now} meetings={visibleMeetings} followUps={visibleFollowUps} employees={visibleEmployees} calls={calling.state?.calls ?? []} onOpenEmployee={setSelectedEmployeeId} onNavigate={page => { if (page === "Activity & Reports") setActivityReportsTab("activity"); setPage(page); }} onOpenActivityDate={date => { setDateFilter(date); setActivityReportsTab("activity"); setPage("Activity & Reports"); }} onStartBreak={startBreak} onEndBreak={endBreak} activeBreak={activeBreak} showEmployeeMetrics={showEmployeeOverviewMetrics} showManagerMetrics={showManagerOverviewMetrics} onUpdateStatus={() => { setStatusDraft(state.statuses[ownEmployee?.id ?? ""] ?? "Available"); setStatusNote(""); setDialog("status"); }} />}
         {section === "My Productivity" && ownEmployee && <MyProductivity employee={ownEmployee} role={role} state={state} now={now} meetings={meetingsForEmployee(ownEmployee.id)} followUps={meetings.state.followUps.filter(item => item.assignedTo === ownEmployee.name)} activeBreak={activeBreak} onStartBreak={startBreak} onEndBreak={endBreak} onRequestCorrection={() => setDialog("correction")} />}
         {section === "Availability & Schedule" && ownEmployee && <AvailabilitySchedule employees={filteredEmployees} employee={ownEmployee} state={state} role={role} now={now} date={dateFilter} search={search} setSearch={setSearch} status={employeeFilter} setStatus={setEmployeeFilter} department={departmentFilter} setDepartment={setDepartmentFilter} team={teamFilter} setTeam={setTeamFilter} meetings={meetingsForEmployee(ownEmployee.id)} onSelectDate={setDateFilter} onOpenEmployee={setSelectedEmployeeId} onEditSchedule={openSchedule} onUpdateStatus={() => { setStatusDraft(state.statuses[ownEmployee.id] ?? "Available"); setStatusNote(""); setDialog("status"); }} onManageBreaks={() => setPage("Break & Lunch Management")} />}
         {section === "Break & Lunch Management" && ownEmployee && <BreakManagement employee={ownEmployee} role={role} state={state} now={now} activeBreak={activeBreak} onStart={startBreak} onEnd={endBreak} onPause={pauseBreak} onResume={resumeBreak} onStatusChange={changeStatus} />}
         {section === "Activity & Reports" && <div className="prod-content-stack prod-activity-reports"><header className="prod-page-heading prod-activity-reports-heading"><div><h2 className="text-title-2-medium">Activity &amp; Reports</h2><p className="mt-1 text-body-regular text-text-secondary">Recorded workday events, linked meetings and follow-ups.</p></div><div className="prod-activity-reports-controls"><div className="prod-activity-reports-switch" role="tablist" aria-label="Activity and reports"><button type="button" role="tab" aria-selected={activityReportsTab === "activity"} onClick={() => setActivityReportsTab("activity")}>Activity</button><button type="button" role="tab" aria-selected={activityReportsTab === "reports"} onClick={() => setActivityReportsTab("reports")}>Reports</button></div>{activityReportsTab === "activity" ? <div className="prod-report-actions"><Button size="small" variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={activityShowSummary ? "Hide overview" : "Show overview"} title={activityShowSummary ? "Hide overview" : "Show overview"} aria-expanded={activityShowSummary} onClick={() => setActivityShowSummary(value => !value)} />{(role === "Employee" || selectedEmployeeId) && <Button size="small" variant="secondary" iconOnly leadingIcon={RiFileEditLine} aria-label="Request a correction" title="Request a correction" onClick={() => setDialog("correction")} />}<Button size="small" variant={activityShowFilters ? "primary" : "secondary"} iconOnly leadingIcon={RiFilter3Line} aria-label="Open activity filters" title="Open activity filters" aria-expanded={activityShowFilters} onClick={() => setActivityShowFilters(true)} /></div> : <div className="prod-report-actions"><Button size="small" variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={reportsShowSummary ? "Hide report overview" : "Show report overview"} title={reportsShowSummary ? "Hide report overview" : "Show report overview"} aria-expanded={reportsShowSummary} onClick={() => setReportsShowSummary(value => !value)} /><Button size="small" variant={reportsShowFilters ? "primary" : "secondary"} iconOnly leadingIcon={RiFilter3Line} aria-label="Open report filters" title="Open report filters" aria-expanded={reportsShowFilters} onClick={() => setReportsShowFilters(true)} /></div>}</div></header>{activityReportsTab === "activity" ? <DailyActivity employees={visibleEmployees} state={state} calls={calling.state?.calls ?? []} meetings={visibleMeetings} followUps={visibleFollowUps} date={dateFilter} setDate={setDateFilter} employeeId={role === "Employee" ? ownEmployee?.id ?? "" : activityEmployeeId || "all"} setEmployeeId={setActivityEmployeeId} showSummary={activityShowSummary} showFilters={activityShowFilters} setShowFilters={setActivityShowFilters} /> : <ProductivityReports employees={visibleEmployees} state={state} meetings={visibleMeetings} followUps={visibleFollowUps} department={reportDepartment} setDepartment={setReportDepartment} team={reportTeam} setTeam={setReportTeam} canExport={role === "CEO / Super Admin" || role === "MIS / Operations"} showSummary={reportsShowSummary} showFilters={reportsShowFilters} setShowFilters={setReportsShowFilters} />}</div>}
-        {section === "Meeting & Calling Activity" && <MeetingCallingActivity state={state} meetings={visibleMeetings} followUps={visibleFollowUps} showOverview={showMeetingOverview} filtersOpen={showMeetingFilters} setFiltersOpen={setShowMeetingFilters} onOpenAdjustment={meeting => { setAdjustmentMeeting(meeting); setAdjustmentReason(""); setDialog("adjustment"); }} />}
+        {section === "Meeting & Calling Activity" && <MeetingCallingActivity state={state} meetings={visibleMeetings} followUps={visibleFollowUps} showOverview={showMeetingOverview} filtersOpen={showMeetingFilters} setFiltersOpen={setShowMeetingFilters} onOpenAdjustment={openAdjustmentRequest} />}
         {section === "Exceptions & Compliance" && <ExceptionsCompliance employees={visibleEmployees} state={state} canReview={roleCanManage(role)} onReview={id => { setSelectedExceptionId(id); setRemarks(""); setDialog("exception"); }} onCorrection={id => { setSelectedCorrectionId(id); setCorrectionReviewNote(""); setDialog("correction-review"); }} onAdjustment={id => { setSelectedAdjustmentId(id); setAdjustmentReviewNote(""); setDialog("adjustment-review"); }} />}
-        {section === "Productivity Policies" && roleCanManage(role) && <ProductivityPolicies state={state} draft={policyDraft} setDraft={setPolicyDraft} onSave={savePolicy} onToggleNotification={toggleNotificationPreference} onOpenAdjustment={meeting => { setAdjustmentMeeting(meeting); setAdjustmentReason(""); setDialog("adjustment"); }} meetings={visibleMeetings} />}
+        {section === "Productivity Policies" && roleCanManage(role) && <ProductivityPolicies state={state} draft={policyDraft} setDraft={setPolicyDraft} onSave={savePolicy} onToggleNotification={toggleNotificationPreference} onOpenAdjustment={openAdjustmentRequest} meetings={visibleMeetings} />}
       </>}
     </main>
     {selectedEmployeeId && state && <EmployeeDrawer employee={activeEmployees.find(item => item.id === selectedEmployeeId)} state={state} meetings={meetingsForEmployee(selectedEmployeeId)} followUps={meetings.state.followUps.filter(item => item.assignedTo === activeEmployees.find(user => user.id === selectedEmployeeId)?.name)} calls={calling.state?.calls ?? []} now={now} onClose={() => setSelectedEmployeeId("")} onViewReport={() => { setActivityEmployeeId(selectedEmployeeId); setSelectedEmployeeId(""); setActivityReportsTab("activity"); setDateFilter(today()); setPage("Activity & Reports"); }} />}
-    {dialog && state && <ProductivityDialog kind={dialog} employee={scheduleDraft ? activeEmployees.find(item => item.id === scheduleDraft.employeeId) : ownEmployee} schedule={scheduleDraft} setSchedule={setScheduleDraft} policy={state.policy} productivityState={state} meetings={visibleMeetings} statusDraft={statusDraft} setStatusDraft={setStatusDraft} statusNote={statusNote} setStatusNote={setStatusNote} correctionField={correctionField} setCorrectionField={setCorrectionField} correctionOriginal={correctionOriginal} setCorrectionOriginal={setCorrectionOriginal} correctionProposed={correctionProposed} setCorrectionProposed={setCorrectionProposed} correctionReason={correctionReason} setCorrectionReason={setCorrectionReason} correction={state.corrections.find(item => item.id === selectedCorrectionId)} exception={state.exceptions.find(item => item.id === selectedExceptionId)} adjustment={state.adjustments.find(item => item.id === selectedAdjustmentId)} remarks={remarks} setRemarks={setRemarks} correctionReviewNote={correctionReviewNote} setCorrectionReviewNote={setCorrectionReviewNote} adjustmentReviewNote={adjustmentReviewNote} setAdjustmentReviewNote={setAdjustmentReviewNote} adjustmentMeeting={adjustmentMeeting} setAdjustmentMeeting={setAdjustmentMeeting} adjustmentReason={adjustmentReason} setAdjustmentReason={setAdjustmentReason} onClose={() => { setDialog(null); setScheduleDraft(null); }} onSaveSchedule={saveSchedule} onSaveStatus={() => changeStatus(statusDraft, statusNote)} onReviewException={reviewException} onReviewCorrection={reviewCorrection} onReviewAdjustment={reviewAdjustment} onRequestCorrection={requestCorrection} onRequestAdjustment={requestAdjustment} />}
+    {dialog && state && <ProductivityDialog kind={dialog} employee={scheduleDraft ? activeEmployees.find(item => item.id === scheduleDraft.employeeId) : ownEmployee} schedule={scheduleDraft} setSchedule={setScheduleDraft} policy={state.policy} productivityState={state} meetings={visibleMeetings} statusDraft={statusDraft} setStatusDraft={setStatusDraft} statusNote={statusNote} setStatusNote={setStatusNote} correctionField={correctionField} setCorrectionField={setCorrectionField} correctionOriginal={correctionOriginal} setCorrectionOriginal={setCorrectionOriginal} correctionProposed={correctionProposed} setCorrectionProposed={setCorrectionProposed} correctionReason={correctionReason} setCorrectionReason={setCorrectionReason} correction={state.corrections.find(item => item.id === selectedCorrectionId)} exception={state.exceptions.find(item => item.id === selectedExceptionId)} adjustment={state.adjustments.find(item => item.id === selectedAdjustmentId)} remarks={remarks} setRemarks={setRemarks} correctionReviewNote={correctionReviewNote} setCorrectionReviewNote={setCorrectionReviewNote} adjustmentReviewNote={adjustmentReviewNote} setAdjustmentReviewNote={setAdjustmentReviewNote} adjustmentMeeting={adjustmentMeeting} setAdjustmentMeeting={setAdjustmentMeeting} currentLunchTime={state.breakScheduleOverrides?.[breakTimeOverrideKey(adjustmentMeeting ? profileEmployeeId(adjustmentMeeting.assignedTo) : ownEmployee?.id ?? "")]?.Lunch ?? state.policy.lunchTime} onClose={() => { setDialog(null); setScheduleDraft(null); }} onSaveSchedule={saveSchedule} onSaveStatus={() => changeStatus(statusDraft, statusNote)} onReviewException={reviewException} onReviewCorrection={reviewCorrection} onReviewAdjustment={reviewAdjustment} onRequestCorrection={requestCorrection} onApplyLunch={applyLunchSchedule} />}
   </ReviewShell></DirectionProvider>;
 }
 
@@ -376,8 +434,8 @@ function sectionDescription(section: Section, role: RoleView) {
   return descriptions[section] ?? "";
 }
 
-function Metric({ label, value, note, onClick }: { label: string; value: string | number; note: string; onClick?: () => void }) {
-  return onClick ? <button type="button" className="prod-metric text-start" onClick={onClick}><span>{label}</span><strong>{value}</strong><small>{note}</small></button> : <article className="prod-metric"><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
+function Metric({ label, value, onClick }: { label: string; value: string | number; note: string; onClick?: () => void }) {
+  return onClick ? <button type="button" className="prod-metric text-start" onClick={onClick}><span>{label}</span><strong>{value}</strong></button> : <article className="prod-metric"><span>{label}</span><strong>{value}</strong></article>;
 }
 function Panel({ title, action, children, className }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return <section className={cx("prod-panel", className)}>{(title || action) && <header className="prod-panel-header">{title && <h3>{title}</h3>}{action}</header>}{children}</section>;
@@ -385,12 +443,13 @@ function Panel({ title, action, children, className }: { title?: string; action?
 function ProductivityEmptyState({ message, className }: { message: string; className?: string }) {
   return <div className={cx("prod-empty-state", className)} role="status">
     <span className="prod-empty-illustration" aria-hidden="true">
-      <svg viewBox="0 0 88 76" fill="none">
-        <path className="prod-empty-orbit" d="M16 41c0-14 12-25 28-25s28 11 28 25-12 25-28 25S16 55 16 41Z" />
-        <rect className="prod-empty-sheet" x="27" y="17" width="35" height="43" rx="7" />
-        <path className="prod-empty-line" d="M35 31h19M35 39h13M35 47h9" />
-        <circle className="prod-empty-dot" cx="66" cy="23" r="4" />
-        <path className="prod-empty-spark" d="M18 20v8m-4-4h8M69 48v6m-3-3h6" />
+      <svg viewBox="0 0 72 64" fill="none">
+        <g className="prod-empty-page">
+          <path className="prod-empty-paper" d="M22 9.75h21l12 12V49a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4V13.75a4 4 0 0 1 4-4Z" />
+          <path className="prod-empty-fold" d="M43 10v12h12" />
+          <path className="prod-empty-lines" d="M27 29h18M27 36h18M27 43h11" />
+        </g>
+        <path className="prod-empty-spark" d="M59 12v10m-5-5h10M12 38v7m-3.5-3.5h7" />
       </svg>
     </span>
     <p>{message}</p>
@@ -399,7 +458,7 @@ function ProductivityEmptyState({ message, className }: { message: string; class
 function ProductivityTable<T>({ ariaLabel, columns, rows, rowKey, renderCell, onRowAction, className, columnWidths }: { ariaLabel: string; columns: { id: string; name: string }[]; rows: T[]; rowKey: (row: T) => string; renderCell: (row: T, column: string) => React.ReactNode; onRowAction?: (row: T) => void; className?: string; columnWidths?: Record<string, number> }) {
   return <div className={cx("prod-table-wrap prod-managed-table", className)}><DataTable ariaLabel={ariaLabel} headers={columns.map(column => column.name)} columnWidthFor={index => columnWidths?.[columns[index]?.id]}>{rows.length ? rows.map(row => <tr key={rowKey(row)} onClick={onRowAction ? () => onRowAction(row) : undefined} onKeyDown={onRowAction ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRowAction(row); } } : undefined} tabIndex={onRowAction ? 0 : undefined}>{columns.map(column => <td key={column.id}>{renderCell(row, column.id)}</td>)}</tr>) : <tr><td colSpan={columns.length}><ProductivityEmptyState message="Nothing to show" /></td></tr>}</DataTable></div>;
 }
-function StatusBadge({ status }: { status: string }) { return <span className={cx("prod-status", `prod-status-${status.toLowerCase().replaceAll(" ", "-")}`)}><span />{status}</span>; }
+function StatusBadge({ status }: { status: string }) { return <span className={cx("prod-status", `prod-status-${status.toLowerCase().replaceAll(" ", "-")}`)}><span className="status-dot" />{status}</span>; }
 function breakUsed(breaks: BreakSession[], employeeId: string, kind: BreakKind, now: number) {
   return breaks.filter(item => item.employeeId === employeeId && item.kind === kind && dayStart(Date.parse(item.startAt)) === today()).reduce((total, item) => {
     const end = item.pausedAt ? Date.parse(item.pausedAt) : Date.parse(item.endAt ?? new Date(now).toISOString());
@@ -569,9 +628,9 @@ function eligibilityForCard(state: NonNullable<ReturnType<typeof useProductivity
   if (!schedule) return "Schedule required";
   const localTime = new Intl.DateTimeFormat("en-GB", { timeZone: schedule.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(now));
   const current = clockMinutes(localTime); const start = clockMinutes(schedule.startTime); const end = clockMinutes(schedule.endTime);
-  if (current < start || current >= end) return `${schedule.startTime}–${schedule.endTime} schedule`;
-  const scheduledTime = kind === "First-half break" ? state.policy.firstBreakTime : kind === "Lunch" ? state.policy.lunchTime : state.policy.secondBreakTime;
-  if (current < clockMinutes(scheduledTime)) return `Available from ${scheduledTime}`;
+  if (current < start || current >= end) return `${timeLabel(schedule.startTime)}–${timeLabel(schedule.endTime)} schedule`;
+  const scheduledTime = scheduledBreakTime(state, employeeId, kind);
+  if (current < clockMinutes(scheduledTime)) return `Available from ${timeLabel(scheduledTime)}`;
   const allowed = kind === "First-half break" ? state.policy.firstBreakMinutes : kind === "Lunch" ? state.policy.lunchMinutes : state.policy.secondBreakMinutes;
   if (current + allowed > end) return "Must fit within working hours";
   const progress = (current - start) / (end - start);
@@ -673,9 +732,9 @@ function BreakManagement({ employee, role, state, now, activeBreak, onStart, onE
   const historyColumns = [{ id: "kind", name: "Type" }, { id: "date", name: "Date" }, { id: "start", name: "Start" }, { id: "end", name: "End" }, { id: "duration", name: "Actual duration" }, { id: "status", name: "Status" }];
   const schedule = state.schedules.find(item => item.employeeId === employee.id);
   const breakSlots = [
-    { kind: "First-half break" as const, start: state.policy.firstBreakTime, allowed: state.policy.firstBreakMinutes },
-    { kind: "Lunch" as const, start: state.policy.lunchTime, allowed: state.policy.lunchMinutes },
-    { kind: "Second-half break" as const, start: state.policy.secondBreakTime, allowed: state.policy.secondBreakMinutes },
+    { kind: "First-half break" as const, start: scheduledBreakTime(state, employee.id, "First-half break"), allowed: state.policy.firstBreakMinutes },
+    { kind: "Lunch" as const, start: scheduledBreakTime(state, employee.id, "Lunch"), allowed: state.policy.lunchMinutes },
+    { kind: "Second-half break" as const, start: scheduledBreakTime(state, employee.id, "Second-half break"), allowed: state.policy.secondBreakMinutes },
   ];
   const todaySessions = state.breaks.filter(item => item.employeeId === employee.id && dayStart(Date.parse(item.startAt)) === today());
   const currentStatus = state.statuses[employee.id] ?? "Offline";
@@ -687,49 +746,63 @@ function BreakManagement({ employee, role, state, now, activeBreak, onStart, onE
     return { ...slot, session, duration, isMissed };
   });
   const comparisonColumns = [{ id: "kind", name: "Break" }, { id: "scheduled", name: "Scheduled" }, { id: "actual", name: "Actual time" }, { id: "duration", name: "Duration" }, { id: "difference", name: "Difference" }];
+  const activeReferenceTime = activeBreak?.pausedAt ? Date.parse(activeBreak.pausedAt) : now;
+  const activeDeadlineDelta = activeBreak ? Date.parse(activeBreak.expectedEndAt) - activeReferenceTime : 0;
+  const activeIsOverdue = !!activeBreak && activeDeadlineDelta < 0;
+  const activeCountdown = durationClock(activeIsOverdue ? Math.floor(Math.abs(activeDeadlineDelta) / 1000) : Math.ceil(activeDeadlineDelta / 1000));
+  const activeCountdownLabel = activeBreak?.pausedAt ? `paused · ${activeIsOverdue ? "overdue" : "remaining"}` : activeIsOverdue ? "overdue" : "remaining";
   return <div className="prod-content-stack prod-break-layout">
     <div className="prod-break-main">
-      <section className="prod-break-schedule" aria-label={role === "Employee" ? "Break schedule" : undefined} aria-labelledby={role !== "Employee" ? "break-schedule-title" : undefined}>
-        {role !== "Employee" && <header className="prod-break-section-heading"><div><h3 id="break-schedule-title">Today’s break schedule</h3><p>{employee.name} · {schedule ? `${schedule.startTime}–${schedule.endTime} ${schedule.timezone}` : "Working hours unavailable"}</p></div></header>}
+      <section className="prod-break-schedule" aria-label="Break schedule">
         <div className="prod-break-schedule-cards">{breakSlots.map(({ kind, start, allowed }) => {
           const session = activeBreak?.kind === kind ? activeBreak : todaySessions.filter(item => item.kind === kind).sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))[0];
           const active = activeBreak?.kind === kind;
           const issue = eligibilityForCard(state, employee.id, kind, now);
           const scheduledEnd = clockTime(clockMinutes(start) + allowed);
-          const actualEnd = session?.endAt ? localClock(session.endAt) : session?.expectedEndAt ? localClock(session.expectedEndAt) : "";
           const sessionEnd = session?.pausedAt ? Date.parse(session.pausedAt) : session?.endAt ? Date.parse(session.endAt) : now;
           const actualMinutes = session ? Math.max(0, Math.floor((sessionEnd - Date.parse(session.startAt) - (session.pausedDurationMs ?? 0)) / 60_000)) : 0;
-          const note = active ? session!.pausedAt ? `Paused at ${localClock(session!.pausedAt)} · ${remainingTime(session!, now)}` : `Started at ${localClock(session!.startAt)} · due back by ${localClock(session!.expectedEndAt)}` : session ? `${actualMinutes}m actual · ${localClock(session.startAt)}–${actualEnd || "In progress"}` : kind === "Second-half break" ? "This break must fit within your working hours." : "No break recorded today";
+          const note = active ? "" : session ? `${actualMinutes} min actual` : "";
           const breakIcon = kind === "Lunch" ? byPrefixAndName.fas.utensils : byPrefixAndName.fas["mug-hot"];
-          return <article className="prod-break-schedule-card" key={kind}>
-            <div className="prod-break-card-head"><div className="prod-break-title"><span className="prod-break-type-icon"><FontAwesomeIcon icon={breakIcon} aria-hidden="true" /></span><h4>{kind}</h4></div></div>
-            <div className="prod-break-schedule-entitlement"><strong>{allowed} min</strong><span>scheduled entitlement</span></div>
-            <p className="prod-break-schedule-time">{start} – {scheduledEnd}</p>
-            <div className="prod-break-schedule-actual"><span>{note}</span>{issue && !active && !session && <small>{issue}</small>}</div>
-            {active ? <div className="prod-break-session-actions"><Button variant="secondary" leadingIcon={session!.pausedAt ? RiPlayLine : RiPauseLine} onClick={() => session!.pausedAt ? onResume(session!) : onPause(session!)}>{session!.pausedAt ? "Continue" : "Pause"}</Button><Button variant="secondary" onClick={() => onEnd(session!)}>End {kind === "Lunch" ? "lunch" : "break"}</Button></div> : session?.endAt ? <Chip variant="caption" color={actualMinutes > allowed ? "rose" : "lime"} className="prod-break-outcome">{actualMinutes > allowed ? `Over allowance · ${actualMinutes - allowed} min` : <><RiCheckLine aria-hidden="true" />Completed</>}</Chip> : <Button className="prod-break-start-button" disabled={!!issue || !!activeBreak || !!session} leadingIcon={RiPlayLine} onClick={() => onStart(kind)}>Start {kind === "Lunch" ? "lunch" : "break"}</Button>}
+          const cardTone = kind === "Lunch" ? "is-lunch" : kind === "Second-half break" ? "is-second" : "is-first";
+          return <article className={cx("prod-break-schedule-card", cardTone)} key={kind}>
+            <div className="prod-break-card-content">
+              <div className="prod-break-card-head"><div className="prod-break-title"><span className="prod-break-type-icon"><FontAwesomeIcon icon={breakIcon} aria-hidden="true" /></span><h4>{kind === "Lunch" ? "Lunch Break" : kind}</h4></div></div>
+              <div className="prod-break-schedule-entitlement"><strong>{allowed} min</strong></div>
+              <p className="prod-break-schedule-time"><RiTimeLine aria-hidden="true" /><span>{timeRangeLabel(start, scheduledEnd)}</span></p>
+              {note && <div className="prod-break-schedule-actual"><span>{note}</span></div>}
+              {active ? <div className="prod-break-session-actions"><Button variant="secondary" leadingIcon={session!.pausedAt ? RiPlayLine : RiPauseLine} onClick={() => session!.pausedAt ? onResume(session!) : onPause(session!)}>{session!.pausedAt ? "Continue" : "Pause"}</Button><Button variant="secondary" onClick={() => onEnd(session!)}>End {kind === "Lunch" ? "lunch" : "break"}</Button></div> : session?.endAt ? <Chip variant="caption" color={actualMinutes > allowed ? "rose" : "lime"} className="prod-break-outcome">{actualMinutes > allowed ? `Over allowance · ${actualMinutes - allowed} min` : <><RiCheckLine aria-hidden="true" />Completed</>}</Chip> : <Button className="prod-break-start-button prod-break-primary-action" disabled={!!issue || !!activeBreak || !!session} title={issue || undefined} leadingIcon={RiPlayLine} onClick={() => onStart(kind)}>Start {kind === "Lunch" ? "lunch" : "break"}</Button>}
+            </div>
           </article>;
         })}</div>
       </section>
-      <Panel title="Scheduled vs. actual" action={<span className="prod-muted">Today</span>}><ProductivityTable ariaLabel="Today's scheduled and actual breaks" columns={comparisonColumns} rows={comparisonRows} rowKey={item => item.kind} renderCell={(item, column) => column === "kind" ? item.kind : column === "scheduled" ? <span>{item.start}<small className="prod-cell-secondary">{item.allowed} min allowed</small></span> : column === "actual" ? item.session ? `${localClock(item.session.startAt)} – ${item.session.endAt ? localClock(item.session.endAt) : "In progress"}` : "—" : column === "duration" ? item.session ? `${item.duration}m` : item.isMissed ? <Chip variant="caption" color="rose">Missed</Chip> : "—" : item.session ? item.duration <= item.allowed ? "Within allowance" : `${item.duration - item.allowed}m over allowance` : item.isMissed ? "—" : "—"} /><p className="prod-break-comparison-note">Actual times are preserved. A missed return is shown as an overrun, not a completed break.</p></Panel>
+      <Panel title="Break activity" action={<span className="prod-muted">Today</span>} className="prod-break-comparison"><ProductivityTable ariaLabel="Today's scheduled and actual breaks" columns={comparisonColumns} rows={comparisonRows} rowKey={item => item.kind} renderCell={(item, column) => column === "kind" ? item.kind : column === "scheduled" ? <span>{timeLabel(item.start)}<small className="prod-cell-secondary">{item.allowed} min allowed</small></span> : column === "actual" ? item.session ? `${localClock(item.session.startAt)} – ${item.session.endAt ? localClock(item.session.endAt) : "In progress"}` : "—" : column === "duration" ? item.session ? `${item.duration}m` : item.isMissed ? <Chip variant="caption" color="rose">Missed</Chip> : "—" : item.session ? item.duration <= item.allowed ? "Within allowance" : `${item.duration - item.allowed}m over allowance` : item.isMissed ? "—" : "—"} /></Panel>
     </div>
     <aside className="prod-break-aside" aria-label="Break status and guidelines">
-      <section className={cx("prod-break-reset-card", activeBreak && "is-active")}>
+      <section className={cx("prod-break-reset-card", activeBreak && "is-active", activeBreak?.kind === "Lunch" && "is-lunch-active")}>
         <div className="prod-break-reset-content">
-          <div className={cx("prod-break-reset-icon", activeBreak?.kind === "Lunch" ? "is-lunch" : "is-coffee")}>
-            {activeBreak?.kind === "Lunch" ? <span className="prod-break-illustration prod-break-illustration-lunch"><span className="prod-break-plate" /><FontAwesomeIcon icon={byPrefixAndName.fas.utensils} aria-hidden="true" /></span> : <span className="prod-break-illustration prod-break-illustration-coffee"><FontAwesomeIcon icon={byPrefixAndName.fas["mug-hot"]} aria-hidden="true" /><span className="prod-break-steam" aria-hidden="true"><i /><i /><i /></span></span>}
-          </div>
           {activeBreak ? <>
-            <h3>{activeBreak.kind === "Lunch" ? "Lunch in progress" : "Break in progress"}</h3>
-            <p>{activeBreak.pausedAt ? `Paused at ${localClock(activeBreak.pausedAt)}.` : `Started at ${localClock(activeBreak.startAt)} · due back by ${localClock(activeBreak.expectedEndAt)}.`}</p>
-            <strong className="prod-break-reset-countdown">{remainingTime(activeBreak, now)}</strong>
-          </> : <h3>A moment to recharge</h3>}
+            <div className="prod-break-progress-visual" aria-hidden="true">
+              <div className={cx("prod-break-progress-art", activeBreak.kind === "Lunch" && "is-lunch")}>
+                {activeBreak.kind === "Lunch" ? <FontAwesomeIcon className="prod-break-progress-utensils" icon={byPrefixAndName.fas.utensils} /> : <span className="prod-break-progress-cup"><span className="prod-break-progress-steam"><i /><i /></span><FontAwesomeIcon icon={byPrefixAndName.fas["mug-hot"]} /></span>}
+              </div>
+              <span className="prod-break-progress-clock"><RiTimeLine /></span>
+            </div>
+            <h3>{activeBreak.kind === "Lunch" ? "Lunch Break" : "Break in progress"}</h3>
+            <p className="prod-break-active-range"><RiTimeLine aria-hidden="true" />{localClock(activeBreak.startAt)} – {localClock(activeBreak.expectedEndAt)}</p>
+            <div className={cx("prod-break-countdown", activeIsOverdue && "is-overdue")} role="timer" aria-label={`${activeCountdown} ${activeCountdownLabel}`}>
+              <strong>{activeCountdown}</strong><small>{activeCountdownLabel}</small>
+            </div>
+          </> : <>
+            <div className="prod-break-reset-icon is-coffee"><span className="prod-break-illustration prod-break-illustration-coffee"><FontAwesomeIcon icon={byPrefixAndName.fas["mug-hot"]} aria-hidden="true" /></span></div>
+            <h3>A moment to recharge</h3>
+          </>}
         </div>
-        <div className="prod-break-current-status"><Select aria-label="Current status" selectedKey={currentStatus} renderValue={<StatusBadge status={currentStatus} />} isDisabled={isReadOnlyRole(role) || !!activeBreak} onSelectionChange={key => onStatusChange(String(key) as ProductivityStatus)} className="prod-break-status-select" triggerClassName="prod-break-status-trigger" popoverClassName="prod-break-status-popover">{statusOptions.map(item => <SelectItem key={item} id={item}><StatusBadge status={item} /></SelectItem>)}</Select></div>
+        {activeBreak ? <div className="prod-break-progress-status"><Select aria-label="Current status" selectedKey={currentStatus} renderValue={<StatusBadge status={currentStatus} />} onSelectionChange={key => onStatusChange(String(key) as ProductivityStatus)} className="prod-break-status-select" triggerClassName={cx("prod-break-status-trigger", "prod-break-progress-trigger", currentStatus === "On Break" && "on-break")} popoverClassName="prod-break-status-popover">{statusOptions.map(item => <SelectItem key={item} id={item}><StatusBadge status={item} /></SelectItem>)}</Select></div> : <div className="prod-break-current-status"><Select aria-label="Current status" selectedKey={currentStatus} renderValue={<StatusBadge status={currentStatus} />} isDisabled={isReadOnlyRole(role)} onSelectionChange={key => onStatusChange(String(key) as ProductivityStatus)} className="prod-break-status-select" triggerClassName="prod-break-status-trigger" popoverClassName="prod-break-status-popover">{statusOptions.map(item => <SelectItem key={item} id={item}><StatusBadge status={item} /></SelectItem>)}</Select></div>}
       </section>
       <Panel title="Break guidelines" className="prod-break-guidelines"><div className="prod-break-guideline-list">
-        <div className="prod-break-guideline"><RiTimeLine /><p>Keep at least <strong>{state.policy.minimumGapMinutes} minutes</strong> between one break’s end and the next start.</p></div>
-        <div className="prod-break-guideline"><RiCalendarEventLine /><p>Meeting conflicts need an approved adjustment. Your original schedule is kept.</p></div>
-        <div className="prod-break-guideline"><RiInformationLine /><p>Timers record actual time. Overruns remain visible until you return.</p></div>
+        <div className="prod-break-guideline"><RiTimeLine /><p>Leave at least <strong>{state.policy.minimumGapMinutes} minutes</strong> between breaks.</p></div>
+        <div className="prod-break-guideline"><RiCalendarEventLine /><p>Schedule lunch around today’s meetings.</p></div>
+        <div className="prod-break-guideline"><RiInformationLine /><p>Break timers record your actual start and return times.</p></div>
       </div></Panel>
     </aside>
   </div>;
@@ -824,7 +897,7 @@ function MeetingCallingActivity({ state, meetings, followUps, showOverview, filt
   const participants = [...new Set(meetings.flatMap(meeting => meeting.participants))].sort();
   const columns = [{ id: "employee", name: "Assigned employee" }, { id: "meeting", name: "Meeting" }, { id: "participants", name: "Participants" }, { id: "start", name: "Scheduled time" }, { id: "duration", name: "Duration" }, { id: "opportunity", name: "Opportunity" }, { id: "status", name: "CRM status" }, { id: "source", name: "Source" }, { id: "actions", name: "Original record" }];
   return <div className="prod-content-stack">{showOverview && <div id="meeting-activity-kpis" className="prod-metrics-grid prod-metrics-four"><Metric label="CRM meetings" value={meetings.length} note="From Meetings & Follow-ups" /><Metric label="Upcoming records" value={meetings.filter(item => Date.parse(item.startAt) >= Date.now() && !["Cancelled", "Postponed"].includes(item.status)).length} note="Scheduled or pending sync" /><Metric label="Follow-ups pending" value={followUps.filter(item => item.status === "Pending").length} note="Connected follow-ups" /><Metric label="Calling activity" value="Not connected" note="No live call metrics available" /></div>}
-    <Panel className="prod-meeting-activity-panel"><ProductivityTable className="prod-meeting-table" ariaLabel="Meeting activity" columns={columns} rows={rows} columnWidths={{ employee: 240, meeting: 210, participants: 250, start: 190, duration: 105, opportunity: 135, status: 155, source: 175, actions: 185 }} rowKey={meeting => meeting.id} renderCell={(meeting, column) => column === "meeting" ? meeting.title : column === "employee" ? meeting.assignedTo : column === "participants" ? meeting.participants.join(", ") : column === "start" ? fmtDateTime(meeting.startAt) : column === "duration" ? `${meeting.duration} min` : column === "opportunity" ? meeting.opportunityId || "—" : column === "status" ? displayStatus(meeting.status) : column === "source" ? meeting.status === "Pending sync" ? "CRM · calendar sync pending" : "CRM record" : <div className="prod-meeting-actions"><Link className="prod-text-link" href="/library/modules/meetings">Open record <RiArrowRightSLine className="size-4" /></Link>{meetingBreakConflicts(state, meeting).length > 0 && <Button size="small" variant="secondary" iconOnly leadingIcon={RiAlarmLine} aria-label="Request break adjustment" title="Request break adjustment" onClick={() => onOpenAdjustment(meeting)} />}</div>} /></Panel>
+    <Panel className="prod-meeting-activity-panel"><ProductivityTable className="prod-meeting-table" ariaLabel="Meeting activity" columns={columns} rows={rows} columnWidths={{ employee: 240, meeting: 210, participants: 250, start: 190, duration: 105, opportunity: 135, status: 155, source: 175, actions: 185 }} rowKey={meeting => meeting.id} renderCell={(meeting, column) => column === "meeting" ? meeting.title : column === "employee" ? meeting.assignedTo : column === "participants" ? meeting.participants.join(", ") : column === "start" ? fmtDateTime(meeting.startAt) : column === "duration" ? `${meeting.duration} min` : column === "opportunity" ? meeting.opportunityId || "—" : column === "status" ? displayStatus(meeting.status) : column === "source" ? meeting.status === "Pending sync" ? "CRM · calendar sync pending" : "CRM record" : <div className="prod-meeting-actions"><Link className="prod-text-link" href="/library/modules/meetings">Open record <RiArrowRightSLine className="size-4" /></Link>{meetingBreakConflicts(state, meeting).some(conflict => conflict.kind === "Lunch") && <Button size="small" variant="secondary" iconOnly leadingIcon={RiAlarmLine} aria-label="Schedule lunch around meeting" title="Schedule lunch around meeting" onClick={() => onOpenAdjustment(meeting)} />}</div>} /></Panel>
     <div className="prod-two-column"><Panel title="Calling activity"><div className="prod-connection-card"><div className="prod-connection-icon"><RiInformationLine className="size-5" /></div><div><strong>Calling provider not connected</strong><p>Live call state, start/end times and call counts are not available. No call metrics are inferred or counted as productive time.</p></div></div></Panel><Panel title="Follow-up activity" action={<Link href="/library/modules/meetings" className="prod-text-link">View records <RiArrowRightSLine className="size-4" /></Link>}><div className="prod-activity-list">{followUps.slice(0, 5).map(item => <div className="prod-history-row" key={item.id}><strong>{item.title}</strong><span>{item.assignedTo} · {fmtDateTime(item.dueAt)}</span><small>{item.recordId} · {item.status}</small></div>)}{!followUps.length && <ProductivityEmptyState message="No follow-ups yet" />}</div></Panel></div>
     <Modal isOpen={filtersOpen} onOpenChange={setFiltersOpen} size="md" overlayClassName="prod-filter-overlay" className="prod-filter-drawer"><ModalHeader className="-mx-6 border-b border-separator-border px-12 pb-5 pt-4" title="Meeting filters" description="Narrow the meeting records by CRM source, status, participant or employee." /><ModalBody><div className="prod-content-stack"><SearchField aria-label="Search meetings" placeholder="Search meetings or opportunity ID" value={query} onChange={setQuery} shape="rounded" /><Select label="CRM" selectedKey={crmFilter} onSelectionChange={key => setCrmFilter(String(key))}><SelectItem id="all">All CRM sources</SelectItem><SelectItem id="crm-record">CRM record</SelectItem><SelectItem id="pending-sync">Calendar sync pending</SelectItem></Select><Select label="Status" selectedKey={statusFilter} onSelectionChange={key => setStatusFilter(String(key))}><SelectItem id="all">All statuses</SelectItem>{statuses.map(status => <SelectItem id={status} key={status}>{displayStatus(status)}</SelectItem>)}</Select><Select label="Participants" selectedKey={participantFilter} onSelectionChange={key => setParticipantFilter(String(key))}><SelectItem id="all">All participants</SelectItem>{participants.map(name => <SelectItem id={name} key={name}>{name}</SelectItem>)}</Select><Select label="Assigned employee" selectedKey={employeeFilter} onSelectionChange={key => setEmployeeFilter(String(key))}><SelectItem id="all">All employees</SelectItem>{employees.map(name => <SelectItem id={name} key={name}>{name}</SelectItem>)}</Select><p className="text-body-2-regular text-text-secondary">{rows.length} matching records</p></div></ModalBody><ModalFooter className="prod-meeting-filter-footer border-t border-separator-border pt-4"><Button variant="secondary" onClick={() => { setQuery(""); setCrmFilter("all"); setStatusFilter("all"); setParticipantFilter("all"); setEmployeeFilter("all"); }}>Clear filters</Button><Button onClick={() => setFiltersOpen(false)}>Show results</Button></ModalFooter></Modal>
   </div>;
@@ -898,9 +971,9 @@ function meetingBreakConflicts(state: NonNullable<ReturnType<typeof useProductiv
   const meetingEnd = meetingStart + meeting.duration * 60_000;
   const date = dayStart(meetingStart);
   const slots = [
-    { kind: "First-half break" as const, time: state.policy.firstBreakTime, minutes: state.policy.firstBreakMinutes },
-    { kind: "Lunch" as const, time: state.policy.lunchTime, minutes: state.policy.lunchMinutes },
-    { kind: "Second-half break" as const, time: state.policy.secondBreakTime, minutes: state.policy.secondBreakMinutes },
+    { kind: "First-half break" as const, time: scheduledBreakTime(state, employee.id, "First-half break", date), minutes: state.policy.firstBreakMinutes },
+    { kind: "Lunch" as const, time: scheduledBreakTime(state, employee.id, "Lunch", date), minutes: state.policy.lunchMinutes },
+    { kind: "Second-half break" as const, time: scheduledBreakTime(state, employee.id, "Second-half break", date), minutes: state.policy.secondBreakMinutes },
   ];
   return slots.filter(slot => {
     const start = Date.parse(`${date}T${slot.time}:00+05:30`);
@@ -919,7 +992,7 @@ function ProductivityPolicies({ state, draft, setDraft, onSave, onToggleNotifica
 }) {
   const keys = ["breakEndingSoon", "breakExceeded", "lunchEndingSoon", "lunchExceeded", "scheduleUpdated", "meetingConflict", "statusChanged"] as const;
   const labels: Record<(typeof keys)[number], string> = { breakEndingSoon: "Break ending soon", breakExceeded: "Break duration exceeded", lunchEndingSoon: "Lunch ending soon", lunchExceeded: "Lunch duration exceeded", scheduleUpdated: "Schedule updated", meetingConflict: "Meeting overlaps a break", statusChanged: "Employee status changed" };
-  const conflicts = meetings.flatMap(meeting => meetingBreakConflicts(state, meeting).map(conflict => ({ meeting, conflict })));
+  const conflicts = meetings.flatMap(meeting => meetingBreakConflicts(state, meeting).filter(conflict => conflict.kind === "Lunch").map(conflict => ({ meeting, conflict })));
   const set = (key: keyof typeof draft, value: string | boolean | number[]) => setDraft(current => ({ ...current, [key]: value }));
   return <div className="prod-content-stack">
     <div className="prod-two-column prod-policy-columns">
@@ -930,7 +1003,7 @@ function ProductivityPolicies({ state, draft, setDraft, onSave, onToggleNotifica
           <Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Description" value={draft.description} onChange={value => set("description", value)} rows={2} resize="vertical" />
           <div className="prod-form-grid"><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Workday starts" type="time" value={draft.workingStart} onChange={value => set("workingStart", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Workday ends" type="time" value={draft.workingEnd} onChange={value => set("workingEnd", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Effective from" type="date" value={draft.effectiveFrom} onChange={value => set("effectiveFrom", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Policy scope" value="Organization" isDisabled /></div>
           <fieldset className="prod-days"><legend>Working days</legend><div>{weekdays.map((day, index) => <Checkbox key={day} isSelected={draft.workingDays.includes(index)} onChange={checked => set("workingDays", checked ? [...draft.workingDays, index].sort() : draft.workingDays.filter(value => value !== index))}>{day}</Checkbox>)}</div></fieldset>
-          <div className="prod-policy-breaks"><h4>Break and lunch schedule</h4><div className="prod-form-grid"><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="First-half break time" type="time" value={draft.firstBreakTime} onChange={value => set("firstBreakTime", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.firstBreakMinutes} onChange={value => set("firstBreakMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Lunch time" type="time" value={draft.lunchTime} onChange={value => set("lunchTime", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.lunchMinutes} onChange={value => set("lunchMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Second-half break time" type="time" value={draft.secondBreakTime} onChange={value => set("secondBreakTime", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.secondBreakMinutes} onChange={value => set("secondBreakMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Minimum gap between breaks" type="number" value={draft.minimumGapMinutes} onChange={value => set("minimumGapMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Ending reminder (minutes)" type="number" value={draft.breakEndingSoonMinutes} onChange={value => set("breakEndingSoonMinutes", value)} /></div></div>
+          <div className="prod-policy-breaks"><h4>Break and lunch schedule</h4><div className="prod-form-grid"><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="First-half break time" type="time" value={draft.firstBreakTime} onChange={value => set("firstBreakTime", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.firstBreakMinutes} onChange={value => set("firstBreakMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Lunch time" type="time" value={draft.lunchTime} onChange={value => set("lunchTime", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.lunchMinutes} onChange={value => set("lunchMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Second-half break time" type="time" value={clockTime(clockMinutes(draft.lunchTime) + Number(draft.lunchMinutes || 0) + Number(draft.minimumGapMinutes || 0))} isDisabled /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Duration (minutes)" type="number" value={draft.secondBreakMinutes} onChange={value => set("secondBreakMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Minimum gap between breaks" type="number" value={draft.minimumGapMinutes} onChange={value => set("minimumGapMinutes", value)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Ending reminder (minutes)" type="number" value={draft.breakEndingSoonMinutes} onChange={value => set("breakEndingSoonMinutes", value)} /></div></div>
           <Checkbox isSelected={draft.requireManagerReview} onChange={checked => set("requireManagerReview", checked)}>Require manager review for exceptions</Checkbox>
           <div className="prod-policy-preview"><RiInformationLine className="size-4" /><span>Break entitlements: {draft.firstBreakMinutes}m + {draft.lunchMinutes}m lunch + {draft.secondBreakMinutes}m. Policy changes update policy-based schedules; employee overrides remain unchanged.</span></div>
           <Button onClick={onSave}>Save policy</Button>
@@ -938,7 +1011,7 @@ function ProductivityPolicies({ state, draft, setDraft, onSave, onToggleNotifica
       </section>
       <section className="prod-panel"><header className="prod-panel-header"><div><h3>Notification preferences</h3><span className="prod-muted">Enabled events are also listed in Notifications & Automation.</span></div></header><div className="prod-policy-toggles">{keys.map(key => <label key={key}><span><strong>{labels[key]}</strong><small>In-app notice · retained in activity history</small></span><Checkbox aria-label={`Enable ${labels[key]} notifications`} isSelected={state.notificationPreferences[key]} onChange={checked => onToggleNotification(key, checked)} /></label>)}</div><div className="prod-policy-preview"><RiShieldCheckLine className="size-4" /><span>Notices are delivered only for recorded events. Calling and attendance signals require connected providers.</span></div></section>
     </div>
-    <div className="prod-two-column"><Panel title="Scheduled meetings that overlap break slots"><div className="prod-activity-list">{conflicts.slice(0, 8).map(({ meeting, conflict }) => <div className="prod-review-item" key={`${meeting.id}-${conflict.kind}`}><div><strong>{meeting.title}</strong><small>{meeting.assignedTo} · {fmtDateTime(meeting.startAt)} · {conflict.kind} at {conflict.time}</small><span>Meeting records do not move breaks automatically.</span></div><Button size="small" variant="secondary" onClick={() => onOpenAdjustment(meeting)}>Request adjustment</Button></div>)}{!conflicts.length && <ProductivityEmptyState message="No conflicts found" />}</div></Panel>
+    <div className="prod-two-column"><Panel title="Lunch conflicts with meetings"><div className="prod-activity-list">{conflicts.slice(0, 8).map(({ meeting, conflict }) => <div className="prod-review-item" key={`${meeting.id}-${conflict.kind}`}><div><strong>{meeting.title}</strong><small>{meeting.assignedTo} · {fmtDateTime(meeting.startAt)} · Lunch at {timeLabel(conflict.time)}</small></div><Button size="small" variant="secondary" onClick={() => onOpenAdjustment(meeting)}>Schedule lunch</Button></div>)}{!conflicts.length && <ProductivityEmptyState message="No lunch conflicts found" />}</div></Panel>
       <Panel title="Policy history"><div className="prod-activity-list">{state.policyHistory.map(policy => <div className="prod-history-row" key={`${policy.id}-${policy.version}`}><strong>{policy.name} · v{policy.version}</strong><span>{policy.workingStart}–{policy.workingEnd} · {policy.workingDays.map(day => weekdays[day]).join(", ")}</span><small>{fmtDateTime(policy.updatedAt)} · {policy.updatedBy}</small></div>)}{!state.policyHistory.length && <ProductivityEmptyState message="No policy updates yet" />}</div></Panel></div>
   </div>;
 }
@@ -984,21 +1057,84 @@ function EmployeeDrawer({ employee, state, meetings, followUps, calls, now, onCl
   </Modal>;
 }
 
-function ProductivityDialog({ kind, employee, schedule, setSchedule, policy, productivityState, meetings, statusDraft, setStatusDraft, statusNote, setStatusNote, correctionField, setCorrectionField, correctionOriginal, setCorrectionOriginal, correctionProposed, setCorrectionProposed, correctionReason, setCorrectionReason, correction, exception, adjustment, remarks, setRemarks, correctionReviewNote, setCorrectionReviewNote, adjustmentReviewNote, setAdjustmentReviewNote, adjustmentMeeting, setAdjustmentMeeting, adjustmentReason, setAdjustmentReason, onClose, onSaveSchedule, onSaveStatus, onReviewException, onReviewCorrection, onReviewAdjustment, onRequestCorrection, onRequestAdjustment }: {
-  kind: "schedule" | "policy" | "exception" | "correction" | "correction-review" | "adjustment" | "adjustment-review" | "status";
-  employee?: typeof initialUsers[number]; schedule: Schedule | null; setSchedule: (value: Schedule | null | ((current: Schedule | null) => Schedule | null)) => void; policy: Policy; productivityState: NonNullable<ReturnType<typeof useProductivityStore>["state"]>; meetings: Meeting[]; statusDraft: ProductivityStatus; setStatusDraft: (value: ProductivityStatus) => void; statusNote: string; setStatusNote: (value: string) => void; correctionField: string; setCorrectionField: (value: string) => void; correctionOriginal: string; setCorrectionOriginal: (value: string) => void; correctionProposed: string; setCorrectionProposed: (value: string) => void; correctionReason: string; setCorrectionReason: (value: string) => void; correction?: NonNullable<ReturnType<typeof useProductivityStore>["state"]>["corrections"][number]; exception?: ProductivityException; adjustment?: ScheduleAdjustment; remarks: string; setRemarks: (value: string) => void; correctionReviewNote: string; setCorrectionReviewNote: (value: string) => void; adjustmentReviewNote: string; setAdjustmentReviewNote: (value: string) => void; adjustmentMeeting: Meeting | null; setAdjustmentMeeting: (meeting: Meeting | null) => void; adjustmentReason: string; setAdjustmentReason: (value: string) => void; onClose: () => void; onSaveSchedule: () => void; onSaveStatus: () => void; onReviewException: (item: ProductivityException, status: ProductivityException["status"]) => void; onReviewCorrection: (id: string, status: "Approved" | "Declined") => void; onReviewAdjustment: (id: string, status: "Approved" | "Declined") => void; onRequestCorrection: () => void; onRequestAdjustment: (meeting: Meeting | null, kind: BreakKind, newStartTime: string) => void;
-}) {
-  const [adjustmentBreakKind, setAdjustmentBreakKind] = useState<BreakKind>("Second-half break");
-  const [adjustmentStartTime, setAdjustmentStartTime] = useState(policy.secondBreakTime);
+const TIME_WHEEL_ROW_HEIGHT = 48;
+
+function TimeWheelColumn({ label, values, selected, onChange }: { label: string; values: string[]; selected: string; onChange: (value: string) => void }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollEndRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectedRef = useRef(selected);
+  const selectedIndex = values.indexOf(selected);
+  selectedRef.current = selected;
+
   useEffect(() => {
-    if (!adjustmentMeeting) return;
-    const conflict = meetingBreakConflicts(productivityState, adjustmentMeeting)[0];
-    const kind = conflict?.kind ?? "Second-half break";
-    const startTime = conflict?.time ?? policy.secondBreakTime;
-    setAdjustmentBreakKind(kind); setAdjustmentStartTime(startTime);
-  }, [adjustmentMeeting?.id, productivityState, policy.secondBreakTime]);
-  const titles = { schedule: "Edit working schedule", policy: "Edit productivity policy", exception: "Review exception", correction: "Request activity correction", "correction-review": "Review correction request", adjustment: "Adjust for a meeting", "adjustment-review": "Review schedule adjustment", status: "Update your status" };
-  const descriptions = { schedule: `${employee?.name ?? "Employee"} · ${schedule?.timezone ?? "IST"}`, policy: "Set workday and break settings for the organization.", exception: "Add a note before recording a review decision.", correction: "The original activity remains unchanged while the request is reviewed.", "correction-review": "Review the request without changing the original activity record.", adjustment: "Request approval to adjust a break that overlaps a CRM meeting.", "adjustment-review": "Approve or decline this request. The original schedule remains preserved.", status: "Choose the status you want to record for your workday." };
+    const list = listRef.current;
+    if (list && selectedIndex >= 0) list.scrollTop = selectedIndex * TIME_WHEEL_ROW_HEIGHT;
+  }, [selectedIndex]);
+
+  useEffect(() => () => {
+    if (scrollEndRef.current) clearTimeout(scrollEndRef.current);
+  }, []);
+
+  function moveSelection(direction: number) {
+    const nextIndex = (values.indexOf(selected) + direction + values.length) % values.length;
+    onChange(values[nextIndex]);
+  }
+
+  return <div className="prod-time-wheel-column" aria-label={label}>
+    <div className="prod-time-wheel-list" ref={listRef} role="listbox" aria-label={label} onScroll={event => {
+      if (scrollEndRef.current) clearTimeout(scrollEndRef.current);
+      const list = event.currentTarget;
+      scrollEndRef.current = setTimeout(() => {
+        const index = Math.max(0, Math.min(values.length - 1, Math.round(list.scrollTop / TIME_WHEEL_ROW_HEIGHT)));
+        if (values[index] !== selectedRef.current) onChange(values[index]);
+      }, 220);
+    }}>
+      <span aria-hidden="true" className="prod-time-wheel-spacer" />
+      {values.map(value => <button key={value} type="button" role="option" aria-selected={value === selected} aria-label={`${label} ${value}`} className={cx("prod-time-wheel-option", value === selected && "is-selected")} onClick={() => onChange(value)} onKeyDown={event => {
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault(); moveSelection(event.key === "ArrowUp" ? -1 : 1);
+        }
+      }}>{value}</button>)}
+      <span aria-hidden="true" className="prod-time-wheel-spacer" />
+    </div>
+  </div>;
+}
+
+function TimeWheelPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [hours24, minutes] = value.split(":").map(Number);
+  const hour = String(hours24 % 12 || 12);
+  const minute = String(minutes).padStart(2, "0");
+  const period = hours24 >= 12 ? "PM" : "AM";
+  const displayTime = `${hour}:${minute} ${period}`;
+  const commit = (nextHour: string, nextMinute: string, nextPeriod: string) => {
+    const hour24 = (Number(nextHour) % 12) + (nextPeriod === "PM" ? 12 : 0);
+    onChange(`${String(hour24).padStart(2, "0")}:${nextMinute}`);
+  };
+
+  return <section className="prod-time-picker" aria-label="Choose lunch start time">
+    <header className="prod-time-picker-header"><span>Time</span><output>{displayTime}</output></header>
+    <div className="prod-time-wheel" aria-label={`Selected time ${displayTime}`}>
+      <div className="prod-time-wheel-selection" aria-hidden="true" />
+      <TimeWheelColumn label="Hour" values={Array.from({ length: 12 }, (_, index) => String(index + 1))} selected={hour} onChange={next => commit(next, minute, period)} />
+      <TimeWheelColumn label="Minute" values={Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"))} selected={minute} onChange={next => commit(hour, next, period)} />
+      <TimeWheelColumn label="AM or PM" values={["AM", "PM"]} selected={period} onChange={next => commit(hour, minute, next)} />
+    </div>
+  </section>;
+}
+
+function ProductivityDialog({ kind, employee, schedule, setSchedule, policy, productivityState, meetings, statusDraft, setStatusDraft, statusNote, setStatusNote, correctionField, setCorrectionField, correctionOriginal, setCorrectionOriginal, correctionProposed, setCorrectionProposed, correctionReason, setCorrectionReason, correction, exception, adjustment, remarks, setRemarks, correctionReviewNote, setCorrectionReviewNote, adjustmentReviewNote, setAdjustmentReviewNote, adjustmentMeeting, setAdjustmentMeeting, currentLunchTime, onClose, onSaveSchedule, onSaveStatus, onReviewException, onReviewCorrection, onReviewAdjustment, onRequestCorrection, onApplyLunch }: {
+  kind: "schedule" | "policy" | "exception" | "correction" | "correction-review" | "adjustment" | "adjustment-review" | "status";
+  employee?: typeof initialUsers[number]; schedule: Schedule | null; setSchedule: (value: Schedule | null | ((current: Schedule | null) => Schedule | null)) => void; policy: Policy; productivityState: NonNullable<ReturnType<typeof useProductivityStore>["state"]>; meetings: Meeting[]; statusDraft: ProductivityStatus; setStatusDraft: (value: ProductivityStatus) => void; statusNote: string; setStatusNote: (value: string) => void; correctionField: string; setCorrectionField: (value: string) => void; correctionOriginal: string; setCorrectionOriginal: (value: string) => void; correctionProposed: string; setCorrectionProposed: (value: string) => void; correctionReason: string; setCorrectionReason: (value: string) => void; correction?: NonNullable<ReturnType<typeof useProductivityStore>["state"]>["corrections"][number]; exception?: ProductivityException; adjustment?: ScheduleAdjustment; remarks: string; setRemarks: (value: string) => void; correctionReviewNote: string; setCorrectionReviewNote: (value: string) => void; adjustmentReviewNote: string; setAdjustmentReviewNote: (value: string) => void; adjustmentMeeting: Meeting | null; setAdjustmentMeeting: (meeting: Meeting | null) => void; currentLunchTime: string; onClose: () => void; onSaveSchedule: () => void; onSaveStatus: () => void; onReviewException: (item: ProductivityException, status: ProductivityException["status"]) => void; onReviewCorrection: (id: string, status: "Approved" | "Declined") => void; onReviewAdjustment: (id: string, status: "Approved" | "Declined") => void; onRequestCorrection: () => void; onApplyLunch: (meeting: Meeting | null, newStartTime: string, reason: string) => void;
+}) {
+  const [adjustmentStartTime, setAdjustmentStartTime] = useState(currentLunchTime);
+  const [lunchReason, setLunchReason] = useState("");
+  useEffect(() => {
+    if (!adjustmentMeeting) { setAdjustmentStartTime(currentLunchTime); return; }
+    const meetingEnd = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.parse(adjustmentMeeting.startAt) + adjustmentMeeting.duration * 60_000));
+    setAdjustmentStartTime(clockMinutes(currentLunchTime) < clockMinutes(meetingEnd) ? meetingEnd : currentLunchTime);
+  }, [adjustmentMeeting?.id, adjustmentMeeting?.duration, adjustmentMeeting?.startAt, currentLunchTime]);
+  const titles = { schedule: "Edit working schedule", policy: "Edit productivity policy", exception: "Review exception", correction: "Request activity correction", "correction-review": "Review correction request", adjustment: "Schedule lunch", "adjustment-review": "Review schedule adjustment", status: "Update your status" };
+  const descriptions = { schedule: `${employee?.name ?? "Employee"} · ${schedule?.timezone ?? "IST"}`, policy: "Set workday and break settings for the organization.", exception: "Add a note before recording a review decision.", correction: "The original activity remains unchanged while the request is reviewed.", "correction-review": "Review the request without changing the original activity record.", adjustment: "Choose a lunch start time and tell us why it needs to move.", "adjustment-review": "Approve or decline this request. The original schedule remains preserved.", status: "Choose the status you want to record for your workday." };
   const [scheduleNote, setScheduleNote] = useState("");
   const [adjustmentStatus, setAdjustmentStatus] = useState<"Approved" | "Declined">("Approved");
   const title = titles[kind];
@@ -1006,7 +1142,7 @@ function ProductivityDialog({ kind, employee, schedule, setSchedule, policy, pro
     if (kind === "schedule") onSaveSchedule();
     else if (kind === "status") onSaveStatus();
     else if (kind === "correction") onRequestCorrection();
-    else if (kind === "adjustment") onRequestAdjustment(adjustmentMeeting, adjustmentBreakKind, adjustmentStartTime);
+    else if (kind === "adjustment") onApplyLunch(adjustmentMeeting, adjustmentStartTime, lunchReason);
     else if (kind === "exception" && exception) onReviewException(exception, adjustmentStatus === "Approved" ? "Reviewed" : "Clarification requested");
     else if (kind === "correction-review" && correction) onReviewCorrection(correction.id, adjustmentStatus);
     else if (kind === "adjustment-review" && adjustment) onReviewAdjustment(adjustment.id, adjustmentStatus);
@@ -1015,11 +1151,8 @@ function ProductivityDialog({ kind, employee, schedule, setSchedule, policy, pro
   const isAdjustmentRequest = kind === "adjustment";
   const isSideRequest = isCorrectionRequest || isAdjustmentRequest;
   const correctionTitle = <span className="flex flex-col gap-1"><span className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">Employee productivity</span><span>{title}</span></span>;
-  const adjustmentDate = adjustmentMeeting ? dayStart(Date.parse(adjustmentMeeting.startAt)) : today();
-  const adjustmentDayLabel = adjustmentDate === today() ? "Today" : new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${adjustmentDate}T12:00:00+05:30`));
-  const adjustmentMeetings = meetings.filter(meeting => dayStart(Date.parse(meeting.startAt)) === adjustmentDate && !["Cancelled", "Postponed"].includes(meeting.status));
-  const adjustmentMeetingsLabel = adjustmentDate === today() ? "TODAY’S MEETINGS" : `MEETINGS · ${adjustmentDayLabel.toUpperCase()}`;
-  const adjustmentTitle = <span className="flex flex-col gap-1"><span>{title}</span><span className="text-body-2-regular text-text-secondary">{employee?.name ?? adjustmentMeeting?.assignedTo ?? "Employee"} · {adjustmentDayLabel}</span></span>;
+  const adjustmentMeetings = meetings.filter(meeting => dayStart(Date.parse(meeting.startAt)) === today() && meeting.assignedTo === employee?.name && !["Cancelled", "Postponed"].includes(meeting.status));
+  const adjustmentTitle = <span className="flex flex-col gap-1"><span>{title}</span><span className="text-body-2-regular text-text-secondary">{adjustmentMeeting?.assignedTo ?? employee?.name ?? "Employee"} · Today</span></span>;
   return <Modal isOpen onOpenChange={open => !open && onClose()} size={isSideRequest ? "md" : "xl"} overlayClassName={isSideRequest ? "prod-filter-overlay" : undefined} className={isAdjustmentRequest ? "prod-filter-drawer prod-break-adjustment-drawer" : isCorrectionRequest ? "prod-filter-drawer prod-correction-drawer" : "prod-form-dialog"}><ModalHeader className={isSideRequest ? "-mx-6 border-b border-separator-border px-12 pb-5 pt-4" : undefined} title={isAdjustmentRequest ? adjustmentTitle : isCorrectionRequest ? correctionTitle : title} description={isSideRequest ? undefined : descriptions[kind]} icon={isSideRequest ? undefined : kind === "exception" ? RiShieldCheckLine : RiCalendarEventLine} />
     <ModalBody className={isAdjustmentRequest ? "prod-break-adjustment-scroll" : undefined}><div className="prod-dialog-fields">
       {kind === "schedule" && schedule && <><div className="prod-form-grid"><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Workday starts" type="time" value={schedule.startTime} onChange={value => setSchedule(current => current ? { ...current, startTime: value } : current)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Workday ends" type="time" value={schedule.endTime} onChange={value => setSchedule(current => current ? { ...current, endTime: value } : current)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Effective from" type="date" value={schedule.effectiveFrom} onChange={value => setSchedule(current => current ? { ...current, effectiveFrom: value, source: "Employee override" } : current)} /><Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Location" value={schedule.location} onChange={value => setSchedule(current => current ? { ...current, location: value, source: "Employee override" } : current)} /></div><fieldset className="prod-days"><legend>Working days</legend><div>{weekdays.map((day, index) => <Checkbox key={day} isSelected={schedule.workingDays.includes(index)} onChange={checked => setSchedule(current => current ? { ...current, workingDays: checked ? [...current.workingDays, index].sort() : current.workingDays.filter(value => value !== index), source: "Employee override" } : current)}>{day}</Checkbox>)}</div></fieldset><Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Change note" value={scheduleNote} onChange={setScheduleNote} rows={2} resize="vertical" placeholder="Reason for schedule update" /><div className="prod-policy-preview"><RiHistoryLine className="size-4" /><span>Previous hours and new hours are retained in schedule history.</span></div></>}
@@ -1028,18 +1161,14 @@ function ProductivityDialog({ kind, employee, schedule, setSchedule, policy, pro
       {kind === "correction-review" && correction && <><div className="prod-review-detail"><strong>{correction.field} · {employee?.name}</strong><span>{correction.originalValue} → {correction.proposedValue}</span><p>{correction.reason}</p><small>Requested {fmtDateTime(correction.requestedAt)} · {correction.requestedBy}</small></div><Select label="Decision" selectedKey={adjustmentStatus} onSelectionChange={key => setAdjustmentStatus(String(key) as "Approved" | "Declined")}><SelectItem id="Approved">Approve request</SelectItem><SelectItem id="Declined">Decline request</SelectItem></Select><Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Review note" value={correctionReviewNote} onChange={setCorrectionReviewNote} rows={3} resize="vertical" placeholder="Record the decision reason" /></>}
       {kind === "exception" && exception && <><div className="prod-review-detail"><strong>{exception.type} · {employee?.name}</strong><span>Scheduled: {exception.scheduled} · Actual: {exception.actual}</span><small>{exception.date} · Current state: {exception.status}</small></div><Select label="Review decision" selectedKey={adjustmentStatus} onSelectionChange={key => setAdjustmentStatus(String(key) as "Approved" | "Declined")}><SelectItem id="Approved">Mark reviewed</SelectItem><SelectItem id="Declined">Request clarification</SelectItem></Select><Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Review note" value={remarks} onChange={setRemarks} rows={3} resize="vertical" placeholder="Add context for the employee and audit history" /></>}
       {isAdjustmentRequest && <>
-        <div className="prod-adjustment-callout"><RiCalendarEventLine /><span>Submit a meeting-related adjustment for manager review. Keep a {policy.minimumGapMinutes}-minute gap between breaks.</span></div>
-        <Select label="Related meeting" selectedKey={adjustmentMeeting?.id ?? ""} onSelectionChange={key => setAdjustmentMeeting(meetings.find(meeting => meeting.id === String(key)) ?? null)}>
-          {meetings.filter(meeting => !["Cancelled", "Postponed"].includes(meeting.status)).map(meeting => <SelectItem key={meeting.id} id={meeting.id}>{localClock(meeting.startAt)}–{localClock(Date.parse(meeting.startAt) + meeting.duration * 60_000)} · {meeting.title}</SelectItem>)}
+        <Select label="Meeting (optional)" selectedKey={adjustmentMeeting?.id ?? "none"} onSelectionChange={key => setAdjustmentMeeting(String(key) === "none" ? null : meetings.find(meeting => meeting.id === String(key)) ?? null)}>
+          <SelectItem id="none">No meeting selected</SelectItem>
+          {adjustmentMeetings.map(meeting => <SelectItem key={meeting.id} id={meeting.id}>{localClock(meeting.startAt)}–{localClock(Date.parse(meeting.startAt) + meeting.duration * 60_000)} · {meeting.title}</SelectItem>)}
         </Select>
-        <Select label="Break to adjust" selectedKey={adjustmentBreakKind} onSelectionChange={key => setAdjustmentBreakKind(String(key) as BreakKind)}>
-          {breakKinds.map(breakKind => { const currentTime = breakKind === "First-half break" ? policy.firstBreakTime : breakKind === "Lunch" ? policy.lunchTime : policy.secondBreakTime; return <SelectItem key={breakKind} id={breakKind}>{breakKind} · currently {currentTime}</SelectItem>; })}
-        </Select>
-        <Input fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="New start time" type="time" value={adjustmentStartTime} onChange={setAdjustmentStartTime} />
-        <Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Reason" value={adjustmentReason} onChange={setAdjustmentReason} rows={3} resize="vertical" placeholder="Explain how the meeting affects this break" />
-        <section className="prod-adjustment-meetings"><h3>{adjustmentMeetingsLabel}</h3>{adjustmentMeetings.map(meeting => <div key={meeting.id}><strong>{meeting.title}</strong><span>{localClock(meeting.startAt)}–{localClock(Date.parse(meeting.startAt) + meeting.duration * 60_000)} · {meeting.status}</span></div>)}{!adjustmentMeetings.length && <ProductivityEmptyState message="No meetings on this date" />}</section>
+        <TimeWheelPicker value={adjustmentStartTime} onChange={setAdjustmentStartTime} />
+        <Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Reason" value={lunchReason} onChange={setLunchReason} rows={3} resize="vertical" placeholder="Add a short reason for this lunch time" />
       </>}
       {kind === "adjustment-review" && adjustment && <><div className="prod-review-detail"><strong>{adjustment.meetingId} · {employee?.name}</strong><span>{adjustment.original} → {adjustment.proposed}</span><p>{adjustment.reason}</p><small>Requested {fmtDateTime(adjustment.createdAt)}</small></div><Select label="Decision" selectedKey={adjustmentStatus} onSelectionChange={key => setAdjustmentStatus(String(key) as "Approved" | "Declined")}><SelectItem id="Approved">Approve request</SelectItem><SelectItem id="Declined">Decline request</SelectItem></Select><Textarea fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" label="Review note" value={adjustmentReviewNote} onChange={setAdjustmentReviewNote} rows={3} resize="vertical" placeholder="Record the decision reason" /></>}
-    </div></ModalBody><ModalFooter className={isSideRequest ? "prod-request-drawer-footer -mx-6 border-t border-separator-border px-6 pt-4" : undefined}><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save}>{kind === "schedule" ? "Save schedule" : kind === "status" ? "Save status" : kind === "correction" ? "Submit request" : kind === "adjustment" ? "Request adjustment" : "Save review"}</Button></ModalFooter>
+    </div></ModalBody><ModalFooter className={isSideRequest ? "prod-request-drawer-footer -mx-6 border-t border-separator-border px-6 pt-4" : undefined}><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save}>{kind === "schedule" ? "Save schedule" : kind === "status" ? "Save status" : kind === "correction" ? "Submit request" : kind === "adjustment" ? "Apply lunch time" : "Save review"}</Button></ModalFooter>
   </Modal>;
 }

@@ -2,6 +2,22 @@
   background: var(--color-background-full);
 }
 
+.notification-filter-trigger {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  place-items: center;
+  border-radius: .75rem;
+  background: var(--color-cta-primary);
+  color: var(--color-text-white);
+  transition: background-color 140ms ease;
+}
+
+.notification-filter-trigger:hover {
+  background: var(--color-cta-primary-hover);
+}
+
 .notification-shell .review-workspace {
   min-width: 0;
   grid-template-rows: 4.125rem minmax(0, 1fr);
