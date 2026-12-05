@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from 
 import { TableSelectionCheckbox } from "@/components/base/table/table-selection-checkbox";
 import { cx } from "@/utils/cx";
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
+import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
 import "./administration.css";
 
 type Key = "Overview" | "Users & Accounts" | "Roles & Permissions" | "Departments & Hierarchy" | "Brand Administration" | "Franchise Models & Pricing" | "System Configuration" | "Integrations" | "Infrastructure & Database" | "Security & Devices" | "Backup & Recovery" | "Versions & Deployments" | "Audit Logs";
@@ -182,6 +183,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
   const [profile, setProfile] = useState<Profile>("IT Administrator");
   const [rows, setRows] = useState(seeds);
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState(status || "All statuses");
   const [sortKey, setSortKey] = useState("");
   const [ascending, setAscending] = useState(true);
@@ -220,6 +222,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
     const matchesPageFilters = Object.entries(filters).every(([field, value]) => !value || row[field] === value);
     return haystack.includes(query.toLowerCase()) && matchesPageFilters && (statusFilter === "All statuses" || row[filterField]?.toLowerCase() === statusFilter.toLowerCase());
   }).sort((a, b) => sortKey ? (a[sortKey] || "").localeCompare(b[sortKey] || "") * (ascending ? 1 : -1) : 0), [activeRows, filterField, filters, query, statusFilter, sortKey, ascending]);
+  const activeFilterCount = Number(Boolean(query.trim())) + Number(statusFilter !== "All statuses") + Object.values(filters).filter(Boolean).length;
   const pageSize = 8;
   const pageRows = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const selectableRows = section === "Security & Devices" ? pageRows.filter(row => row.id.startsWith("DV-")) : pageRows;
@@ -317,14 +320,15 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
       {notice && <div role="status" className="flex shrink-0 items-center justify-between rounded-xl border border-separator-border bg-background-secondary-default px-4 py-2.5 text-body-2-regular text-text-secondary">{notice}<button className="text-text-tertiary" onClick={() => setNotice("")}>Dismiss</button></div>}
 
       {section === "Overview" ? <Overview rows={rows} onNavigate={(key, filter) => router.push(`/library/modules/administration?view=${encodeURIComponent(key)}${filter ? `&status=${encodeURIComponent(filter)}` : ""}`)} /> : !allowed ? <section className="admin-panel flex flex-1 items-center justify-center p-8"><div className="max-w-md text-center"><span className="mb-3 inline-flex rounded-full bg-background-secondary-default p-3 text-foreground-icon-secondary"><RiSettings3Line className="size-5" /></span><h3 className="text-headline-medium text-text-primary">Access restricted</h3><p className="mt-2 text-body-regular text-text-secondary">{profile} does not administer this area in the review profile. Choose another profile to inspect its authorized controls.</p></div></section> : <section className="admin-panel flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-separator-border p-4">
-          <SearchField aria-label={`Search ${section}`} placeholder={`Search ${section.toLowerCase()}`} value={query} onChange={value => { setQuery(value); setPage(0); setSelected([]); }} className="min-w-56 flex-1" />
-          <Select aria-label={`Filter by ${filterLabel}`} selectedKey={statusFilter} onSelectionChange={key => { setStatusFilter(String(key)); setPage(0); setSelected([]); }} className="w-48"><SelectItem id="All statuses">All {filterNoun}</SelectItem>{filterValues.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>
+        <div className="flex shrink-0 items-center gap-3 border-b border-separator-border p-4"><ListFilterButton isOpen={filtersOpen} activeCount={activeFilterCount} onPress={() => setFiltersOpen(true)} /><span className="text-body-2-regular text-text-secondary">{filtered.length} records</span></div>
+        <ListFilterDrawer isOpen={filtersOpen} onOpenChange={setFiltersOpen} description={`Search ${section.toLowerCase()} and narrow the results by status and related fields.`} onClear={() => { setQuery(""); setStatusFilter("All statuses"); setFilters({}); setPage(0); setSelected([]); }} onApply={() => setFiltersOpen(false)} resultCount={`${filtered.length} matching records`}>
+          <SearchField aria-label={`Search ${section}`} placeholder={`Search ${section.toLowerCase()}`} value={query} onChange={value => { setQuery(value); setPage(0); setSelected([]); }} />
+          <Select label={filterLabel} aria-label={`Filter by ${filterLabel}`} selectedKey={statusFilter} onSelectionChange={key => { setStatusFilter(String(key)); setPage(0); setSelected([]); }}><SelectItem id="All statuses">All {filterNoun}</SelectItem>{filterValues.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>
           {(pageFilters[section as Exclude<Key, "Overview">] || []).map(filter => {
             const values = [...new Set(activeRows.map(row => row[filter.field]).filter((value): value is string => Boolean(value)))];
-            return <Select key={filter.field} aria-label={`Filter by ${filter.label.toLowerCase()}`} selectedKey={filters[filter.field] || "__all__"} onSelectionChange={key => { const value = String(key); setFilters(current => ({ ...current, [filter.field]: value === "__all__" ? "" : value })); setPage(0); setSelected([]); }} className="w-48"><SelectItem id="__all__">{filter.allLabel}</SelectItem>{values.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>;
+            return <Select key={filter.field} label={filter.label} aria-label={`Filter by ${filter.label.toLowerCase()}`} selectedKey={filters[filter.field] || "__all__"} onSelectionChange={key => { const value = String(key); setFilters(current => ({ ...current, [filter.field]: value === "__all__" ? "" : value })); setPage(0); setSelected([]); }}><SelectItem id="__all__">{filter.allLabel}</SelectItem>{values.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>;
           })}
-        </div>
+        </ListFilterDrawer>
         {selected.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-separator-border bg-background-secondary-default px-4 py-3" role="region" aria-label="Selected record actions">
           <span className="mr-auto text-body-2-medium text-text-primary">{selected.length} selected</span>
           <Button variant="secondary" size="small" onClick={exportSelected}>Export .xlsx</Button>
