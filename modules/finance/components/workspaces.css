@@ -308,6 +308,9 @@
 .fin-filter-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 12px 16px; border-bottom: 1px solid var(--color-separator-border); }
 .fin-filter-row > * { flex: 0 1 210px; }
 .fin-filter-row .fin-search { flex: 1 1 260px; }
+.fin-filter-row .fin-payment-filter-button { flex: 0 0 auto; }
+.fin-filter-row .fin-toolbar-note { flex: 0 0 auto; margin-inline-start: auto; }
+.fin-payment-extra-filters { padding-block-start: 0; border-bottom: 0; }
 .fin-report-search { width: 220px; min-width: 170px; }
 .fin-report-filter-trigger { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 1px solid var(--color-border-button-default); border-radius: 10px; background: var(--color-background-primary-default); color: var(--color-text-secondary); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .fin-report-filter-trigger:hover, .fin-report-filter-trigger[aria-expanded="true"] { background: var(--color-background-secondary-default); color: var(--color-text-primary); }

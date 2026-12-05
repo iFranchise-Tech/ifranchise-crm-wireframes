@@ -3,6 +3,7 @@
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { RiDownloadLine, RiFilter3Line, RiSearchLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
@@ -10,6 +11,7 @@ import { Select, SelectItem } from "@/components/base/select/select";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { initialOpportunities } from "@/modules/pipeline/data";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
+import { canProfileAccessModule, canProfilePerformModuleAction } from "@/modules/users-roles/report-access";
 import { createAudit, createInitialFinanceState, dateKey, dealPaymentStatus, formatMoney, paymentTotals, readFinanceState, writeFinanceState } from "../store";
 import type { FinancialState, PaymentRecord, PaymentState } from "../types";
 import { DataTable, FormGrid, MetricCards, ModuleFrame, PageHeading, StatusLabel, TextAction } from "./shared";
@@ -26,6 +28,10 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   const [hydrated, setHydrated] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
+  const [modeFilter, setModeFilter] = useState("All payment modes");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [activeProfile, setActiveProfile] = useState({ id: "assignment-coordinator", name: "Anitha K", title: "Lead Coordinator" });
+  const [profileHydrated, setProfileHydrated] = useState(false);
   const [notice, setNotice] = useState("");
   const [addingPayment, setAddingPayment] = useState(false);
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft>(emptyPayment());
@@ -36,7 +42,23 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   const [pricingDraft, setPricingDraft] = useState({ brand: "", model: "", component: "Franchise fee", amount: "", gstRate: "0" });
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundDraft, setRefundDraft] = useState({ opportunityId: opportunities[0]?.id ?? "", amount: "", reason: "", paymentReference: "" });
-  const actor = typeof window === "undefined" ? "Finance reviewer" : readActiveCrmRole().name;
+  const actor = profileHydrated ? activeProfile.name : "Finance reviewer";
+
+  useEffect(() => {
+    const syncProfile = () => {
+      setActiveProfile(readActiveCrmRole());
+      setProfileHydrated(true);
+    };
+    syncProfile();
+    window.addEventListener("crm-profile-change", syncProfile);
+    window.addEventListener("crm-access-change", syncProfile);
+    window.addEventListener("storage", syncProfile);
+    return () => {
+      window.removeEventListener("crm-profile-change", syncProfile);
+      window.removeEventListener("crm-access-change", syncProfile);
+      window.removeEventListener("storage", syncProfile);
+    };
+  }, []);
 
   useEffect(() => { setState(readFinanceState()); setHydrated(true); }, []);
   useEffect(() => { if (hydrated) writeFinanceState(state); }, [hydrated, state]);
@@ -52,14 +74,24 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   const payments = state.payments.filter(item => {
     const opportunity = opportunities.find(candidate => candidate.id === item.opportunityId);
     const haystack = `${item.id} ${item.reference} ${item.payer} ${opportunity?.name ?? ""} ${opportunity?.brand ?? ""}`.toLowerCase();
-    return haystack.includes(search.toLowerCase()) && (statusFilter === "All statuses" || item.status === statusFilter);
+    return haystack.includes(search.toLowerCase())
+      && (statusFilter === "All statuses" || item.status === statusFilter)
+      && (modeFilter === "All payment modes" || item.mode === modeFilter);
   });
+  const canViewPayments = !profileHydrated || canProfileAccessModule(activeProfile, "Payments & Finance");
+  const canRecordPayment = profileHydrated && canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Create");
+  const canVerifyPayments = profileHydrated && (canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Verify") || canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Approve"));
+  const canExportPayments = profileHydrated && canProfilePerformModuleAction(activeProfile, "Payments & Finance", "Export");
+  const canViewPricing = !profileHydrated || canProfileAccessModule(activeProfile, "Finance");
+  const canManagePricing = profileHydrated && (canProfilePerformModuleAction(activeProfile, "Finance", "Create") || canProfilePerformModuleAction(activeProfile, "Finance", "Edit"));
+  const activePaymentFilterCount = Number(statusFilter !== "All statuses") + Number(modeFilter !== "All payment modes") + Number(Boolean(search.trim()));
   const selectedOpportunity = opportunities.find(item => item.id === paymentDraft.opportunityId);
   const openPayments = state.payments.filter(item => item.status === "Pending Verification" || item.status === "Additional Information Required");
 
   function patchState(next: FinancialState, message: string) { setState(next); setNotice(message); }
   function submitPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canRecordPayment) return;
     const amount = Number(paymentDraft.amount);
     if (!selectedOpportunity || !Number.isFinite(amount) || amount <= 0) { setPaymentError("Enter a payment amount greater than zero and choose an opportunity."); return; }
     if (!paymentDraft.reference.trim()) { setPaymentError("Enter the bank or transaction reference."); return; }
@@ -71,13 +103,14 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   }
   function applyReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!review) return;
+    if (!canVerifyPayments || !review) return;
     if (review.status === "Rejected" && !reviewNote.trim()) { setPaymentError("A rejection reason is required."); return; }
     const next = { ...state, payments: state.payments.map(item => item.id === review.payment.id ? { ...item, status: review.status, remarks: reviewNote.trim() || item.remarks } : item), audit: [createAudit(review.payment.id, review.payment.opportunityId, "Finance review", review.payment.status, review.status, actor, reviewNote.trim()), ...state.audit] };
     patchState(next, `${review.payment.id} marked ${review.status.toLowerCase()}.`); setReview(null); setReviewNote(""); setPaymentError("");
   }
   function savePricing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canManagePricing) return;
     const amount = Number(pricingDraft.amount), gstRate = Number(pricingDraft.gstRate);
     if (!pricingDraft.brand.trim() || !pricingDraft.model.trim() || !pricingDraft.component.trim() || amount <= 0 || gstRate < 0 || gstRate > 100) { setPaymentError("Complete the pricing fields with a valid amount and tax rate."); return; }
     const prev = state.pricing.filter(item => item.brand === pricingDraft.brand && item.model === pricingDraft.model && item.component === pricingDraft.component);
@@ -88,6 +121,7 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   }
   function requestRefund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canRecordPayment && !canVerifyPayments) return;
     const amount = Number(refundDraft.amount);
     if (amount <= 0 || !refundDraft.reason.trim()) { setPaymentError("Enter a refund amount and reason."); return; }
     const id = `REF-${String(Date.now()).slice(-8)}`;
@@ -95,44 +129,52 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
     patchState({ ...state, audit: [audit, ...state.audit] }, "Refund request recorded in preview audit. No money was transferred."); setRefundOpen(false); setRefundDraft({ ...refundDraft, amount: "", reason: "", paymentReference: "" }); setPaymentError("");
   }
   function exportPayments() {
+    if (!canExportPayments) return;
     const rows = [["Payment ID", "Opportunity", "Customer", "Brand", "Amount", "Status", "Date", "Reference"], ...payments.map(payment => { const opportunity = opportunities.find(item => item.id === payment.opportunityId); return [payment.id, payment.opportunityId, opportunity?.name ?? "", opportunity?.brand ?? "", payment.amount, payment.status, payment.date, payment.reference]; })];
     downloadXlsx("ifranchise-payment-report.xlsx", "Payments", rows);
     patchState({ ...state, audit: [createAudit("EXPORT", "", "Payment report Excel exported", "—", "Complete", actor, `${payments.length} filtered rows`), ...state.audit] }, "Filtered payment report downloaded as Excel.");
   }
 
-  const nav = <Select aria-label="Preview role" selectedKey="Finance" onSelectionChange={() => undefined} className="fin-profile-select" triggerClassName="h-9"><SelectItem id="Finance">Finance preview</SelectItem></Select>;
   const actionButton = (label: string, action: () => void, primary = false) => <Button variant={primary ? "primary" : "secondary"} onClick={action}>{label}</Button>;
   const pendingRows = openPayments.slice(0, 5);
+  const navigationViews = profileHydrated
+    ? views.filter(item => item.id === "Pricing" ? canViewPricing : canViewPayments)
+    : views;
+  const canAccessCurrent = !profileHydrated || navigationViews.some(item => item.id === current);
 
-  return <ModuleFrame moduleId="finance" moduleName="Payments & Finance" icon="wallet" current={current} views={views.map(id => ({ id, label: id }))} controls={nav}>
+  return <ModuleFrame moduleId="finance" moduleName="Payments & Finance" icon="wallet" current={current} views={navigationViews.map(id => ({ id, label: id }))}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
-    {current === "Overview" ? <>
-      <PageHeading title="Payments & Finance" description="Track deal value, submitted payments and verified collections." actions={actionButton("Record payment", () => { setPaymentError(""); setPaymentDraft(emptyPayment()); setAddingPayment(true); }, true)} />
+    {!canAccessCurrent ? <section className="fin-panel p-6"><h3 className="text-headline-medium text-text-primary">Access restricted</h3><p className="mt-2 text-body-regular text-text-secondary">Your current portal access does not include this finance area.</p></section> : null}
+    {canAccessCurrent && current === "Overview" ? <>
+      <PageHeading title="Payments & Finance" description="Track deal value, submitted payments and verified collections." actions={canRecordPayment ? actionButton("Record payment", () => { setPaymentError(""); setPaymentDraft(emptyPayment()); setAddingPayment(true); }, true) : null} />
       <MetricCards items={[{ label: "Total deal value", value: formatMoney(opportunities.reduce((sum, item) => sum + item.value, 0)), note: `${opportunities.length} CRM opportunities` }, { label: "Payments submitted", value: formatMoney(totals.submitted) }, { label: "Verified collections", value: formatMoney(totals.verified), note: "Verified transactions only" }, { label: "Outstanding balance", value: formatMoney(totals.outstanding), note: `${totals.pending} awaiting Finance review` }]} />
-      <section className="fin-panel"><div className="fin-panel-heading"><div><h3>Payments needing review</h3><p>Individual transactions awaiting Finance action</p></div><a className="fin-text-action" href="/library/modules/finance?view=Payment%20review">View all</a></div><DataTable headers={["Payment", "Opportunity", "Payer", "Amount", "Submitted", "Status", "Review"]} empty={!pendingRows.length}>{pendingRows.map(payment => { const opp = opportunities.find(item => item.id === payment.opportunityId); return <tr key={payment.id}><td><strong>{payment.id}</strong><small>{payment.mode} · {payment.reference}</small></td><td>{opp?.name}<small>{opp?.brand} · {payment.opportunityId}</small></td><td>{payment.payer}<small>{payment.relationship} · {payment.payerType}</small></td><td><strong>{formatMoney(payment.amount)}</strong></td><td>{new Date(payment.submittedAt).toLocaleDateString("en-IN")}</td><td><StatusLabel>{payment.status}</StatusLabel></td><td><TextAction onClick={() => { setReview({ payment, status: "Verified" }); setReviewNote(""); }}>Review</TextAction></td></tr>; })}</DataTable></section>
+      <section className="fin-panel"><div className="fin-panel-heading"><div><h3>Payments needing review</h3><p>Individual transactions awaiting Finance action</p></div><a className="fin-text-action" href="/library/modules/finance?view=Payment%20review">View all</a></div><DataTable headers={["Payment", "Opportunity", "Payer", "Amount", "Submitted", "Status", "Review"]} empty={!pendingRows.length}>{pendingRows.map(payment => { const opp = opportunities.find(item => item.id === payment.opportunityId); return <tr key={payment.id}><td><strong>{payment.id}</strong><small>{payment.mode} · {payment.reference}</small></td><td>{opp?.name}<small>{opp?.brand} · {payment.opportunityId}</small></td><td>{payment.payer}<small>{payment.relationship} · {payment.payerType}</small></td><td><strong>{formatMoney(payment.amount)}</strong></td><td>{new Date(payment.submittedAt).toLocaleDateString("en-IN")}</td><td><StatusLabel>{payment.status}</StatusLabel></td><td>{canVerifyPayments ? <TextAction onClick={() => { setReview({ payment, status: "Verified" }); setReviewNote(""); }}>Review</TextAction> : null}</td></tr>; })}</DataTable></section>
       <section className="fin-panel"><div className="fin-panel-heading"><div><h3>Deal collection status</h3><p>Outstanding uses Finance verified payments only</p></div><a className="fin-text-action" href="/library/modules/finance?view=Deal%20summaries">All deals</a></div><DataTable headers={["Opportunity", "Brand", "Deal value", "Submitted", "Verified", "Outstanding", "Payment status"]}>{opportunities.slice(0, 6).map(opp => { const t = paymentTotals(state, opp.id); return <tr key={opp.id}><td><strong>{opp.name}</strong><small>{opp.id}</small></td><td>{opp.brand}</td><td>{formatMoney(opp.value)}</td><td>{formatMoney(t.submitted)}</td><td>{formatMoney(t.verified)}</td><td><strong>{formatMoney(Math.max(0, opp.value - t.verified))}</strong></td><td><StatusLabel>{dealPaymentStatus(state, opp.id, opp.value)}</StatusLabel></td></tr>; })}</DataTable></section>
     </> : null}
-    {current === "Deal summaries" ? <>
+    {canAccessCurrent && current === "Deal summaries" ? <>
       <PageHeading title="Deal financial summaries" description="Opportunity amounts and balances are calculated from their linked transactions." />
       <div className="fin-toolbar"><Input className="fin-search" aria-label="Search deals" placeholder="Search opportunity, customer or brand" value={search} onChange={setSearch} fieldClassName="fin-input" /></div>
       <section className="fin-panel"><DataTable headers={["Opportunity / customer", "Brand / owner", "Total payable", "Submitted", "Verified", "Rejected", "Outstanding", "Payment status"]} empty={!opportunities.some(item => `${item.id} ${item.name} ${item.brand}`.toLowerCase().includes(search.toLowerCase()))}>{opportunities.filter(item => `${item.id} ${item.name} ${item.brand}`.toLowerCase().includes(search.toLowerCase())).map(opp => { const t = paymentTotals(state, opp.id); return <tr key={opp.id}><td><strong>{opp.name}</strong><small>{opp.id} · {opp.email}</small></td><td>{opp.brand}<small>{opp.owner}</small></td><td><strong>{formatMoney(opp.value)}</strong></td><td>{formatMoney(t.submitted)}</td><td>{formatMoney(t.verified)}</td><td>{formatMoney(t.rejected)}</td><td><strong>{formatMoney(Math.max(0, opp.value - t.verified))}</strong></td><td><StatusLabel>{dealPaymentStatus(state, opp.id, opp.value)}</StatusLabel></td></tr>; })}</DataTable></section>
     </> : null}
-    {current === "Payment review" ? <>
-      <PageHeading title="Payment transactions" description="Review each installment and contributor independently." actions={<>{actionButton("Download .xlsx", exportPayments)}{actionButton("Record payment", () => { setPaymentError(""); setPaymentDraft(emptyPayment()); setAddingPayment(true); }, true)}</>} />
-      <div className="fin-filter-row"><Input className="fin-search" aria-label="Search payments" placeholder="Search payment, customer, contributor or reference" value={search} onChange={setSearch} fieldClassName="fin-input" /><Select aria-label="Filter payment status" selectedKey={statusFilter} onSelectionChange={key => setStatusFilter(String(key))}><SelectItem id="All statuses">All statuses</SelectItem>{["Pending Verification", "Verified", "Rejected", "Additional Information Required"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><span className="fin-toolbar-note">{payments.length} transactions</span></div>
-      <section className="fin-panel"><DataTable headers={["Payment / opportunity", "Payer", "Amount", "Mode / reference", "Date", "Proof", "Status", "Actions"]} empty={!payments.length}>{payments.map(payment => { const opp = opportunities.find(item => item.id === payment.opportunityId); return <tr key={payment.id}><td><strong>{payment.id}</strong><small>{opp?.name} · {payment.opportunityId}</small></td><td>{payment.payer}<small>{payment.payerType} · {payment.relationship}</small></td><td><strong>{formatMoney(payment.amount)}</strong></td><td>{payment.mode}<small>{payment.reference}</small></td><td>{payment.date}</td><td>{payment.proofName || "No proof attached"}</td><td><StatusLabel>{payment.status}</StatusLabel></td><td><div className="fin-row-actions">{payment.status !== "Verified" ? <TextAction onClick={() => { setReview({ payment, status: "Verified" }); setReviewNote(""); setPaymentError(""); }}>Verify</TextAction> : null}{payment.status !== "Rejected" && payment.status !== "Verified" ? <TextAction onClick={() => { setReview({ payment, status: "Rejected" }); setReviewNote(""); setPaymentError(""); }} danger>Reject</TextAction> : null}{payment.status === "Pending Verification" ? <TextAction onClick={() => { setReview({ payment, status: "Additional Information Required" }); setReviewNote(""); setPaymentError(""); }}>Request proof</TextAction> : null}</div></td></tr>; })}</DataTable></section>
+    {canAccessCurrent && current === "Payment review" ? <>
+      <PageHeading title="Payment transactions" description="Review each installment and contributor independently." actions={<>{canExportPayments ? <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={exportPayments}>Export</Button> : null}{canRecordPayment ? actionButton("Record payment", () => { setPaymentError(""); setPaymentDraft(emptyPayment()); setAddingPayment(true); }, true) : null}</>} />
+      {!canViewPayments ? <section className="fin-panel p-6"><h3 className="text-headline-medium text-text-primary">Access restricted</h3><p className="mt-2 text-body-regular text-text-secondary">Your current portal access does not include payment review.</p></section> : <>
+      <div className="fin-filter-row"><Input className="fin-search" aria-label="Search payments" placeholder="Search payment, customer, contributor or reference" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="fin-input" /><Select aria-label="Filter payment status" selectedKey={statusFilter} onSelectionChange={key => setStatusFilter(String(key))}><SelectItem id="All statuses">All statuses</SelectItem>{["Pending Verification", "Verified", "Rejected", "Additional Information Required"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Button className="fin-payment-filter-button" variant={filtersOpen || activePaymentFilterCount > 0 ? "primary" : "secondary"} iconOnly leadingIcon={RiFilter3Line} aria-label={activePaymentFilterCount ? `Payment filters, ${activePaymentFilterCount} active` : "Payment filters"} title={activePaymentFilterCount ? `Filters · ${activePaymentFilterCount} active` : "Filters"} aria-expanded={filtersOpen} aria-controls="finance-payment-extra-filters" onClick={() => setFiltersOpen(open => !open)} /><span className="fin-toolbar-note">{payments.length} transactions</span></div>
+      {filtersOpen ? <div id="finance-payment-extra-filters" className="fin-filter-row fin-payment-extra-filters"><Select aria-label="Filter payment mode" selectedKey={modeFilter} onSelectionChange={key => setModeFilter(String(key))}><SelectItem id="All payment modes">All payment modes</SelectItem>{paymentModes.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>{activePaymentFilterCount ? <Button variant="ghost" onClick={() => { setModeFilter("All payment modes"); setStatusFilter("All statuses"); setSearch(""); }}>Clear filters</Button> : null}</div> : null}
+      <section className="fin-panel"><DataTable headers={["Payment / opportunity", "Payer", "Amount", "Mode / reference", "Date", "Proof", "Status", "Actions"]} empty={!payments.length}>{payments.map(payment => { const opp = opportunities.find(item => item.id === payment.opportunityId); return <tr key={payment.id}><td><strong>{payment.id}</strong><small>{opp?.name} · {payment.opportunityId}</small></td><td>{payment.payer}<small>{payment.payerType} · {payment.relationship}</small></td><td><strong>{formatMoney(payment.amount)}</strong></td><td>{payment.mode}<small>{payment.reference}</small></td><td>{payment.date}</td><td>{payment.proofName || "No proof attached"}</td><td><StatusLabel>{payment.status}</StatusLabel></td><td><div className="fin-row-actions">{canVerifyPayments && payment.status !== "Verified" ? <TextAction onClick={() => { setReview({ payment, status: "Verified" }); setReviewNote(""); setPaymentError(""); }}>Verify</TextAction> : null}{canVerifyPayments && payment.status !== "Rejected" && payment.status !== "Verified" ? <TextAction onClick={() => { setReview({ payment, status: "Rejected" }); setReviewNote(""); setPaymentError(""); }} danger>Reject</TextAction> : null}{canVerifyPayments && payment.status === "Pending Verification" ? <TextAction onClick={() => { setReview({ payment, status: "Additional Information Required" }); setReviewNote(""); setPaymentError(""); }}>Request proof</TextAction> : null}</div></td></tr>; })}</DataTable></section>
+      </>}
     </> : null}
-    {current === "Pricing" ? <>
-      <PageHeading title="Brand & franchise pricing" description="Each price change creates a version. Existing opportunity snapshots remain unchanged." actions={actionButton("Add pricing version", () => { setPaymentError(""); setPricingDraft({ brand: "", model: "", component: "Franchise fee", amount: "", gstRate: "0" }); setPricingOpen(true); }, true)} />
+    {canAccessCurrent && current === "Pricing" ? <>
+      <PageHeading title="Brand & franchise pricing" description="Each price change creates a version. Existing opportunity snapshots remain unchanged." actions={canManagePricing ? actionButton("Add pricing version", () => { setPaymentError(""); setPricingDraft({ brand: "", model: "", component: "Franchise fee", amount: "", gstRate: "0" }); setPricingOpen(true); }, true) : null} />
       <p className="fin-config-callout">Tax rates are configured per component. The sample amounts in the product brief are not used as live prices.</p>
       <section className="fin-panel"><DataTable headers={["Brand", "Franchise model", "Pricing component", "Amount", "GST rate", "Version", "State"]} empty={!state.pricing.length}>{state.pricing.map(item => <tr key={item.id}><td>{item.brand}</td><td>{item.model}</td><td><strong>{item.component}</strong></td><td>{formatMoney(item.amount)}</td><td>{item.gstRate}%</td><td>v{item.version}</td><td><StatusLabel>{item.active ? "Active" : "Historical"}</StatusLabel></td></tr>)}</DataTable></section>
     </> : null}
-    {current === "Refunds" ? <>
-      <PageHeading title="Refunds & reversals" description="Refund requests are recorded separately; original payment records are retained." actions={actionButton("Request refund", () => { setPaymentError(""); setRefundOpen(true); }, true)} />
+    {canAccessCurrent && current === "Refunds" ? <>
+      <PageHeading title="Refunds & reversals" description="Refund requests are recorded separately; original payment records are retained." actions={canRecordPayment || canVerifyPayments ? actionButton("Request refund", () => { setPaymentError(""); setRefundOpen(true); }, true) : null} />
       <p className="fin-config-callout">Refund workflow records in this preview do not approve or transfer money. Connect a Finance approval service before production use.</p>
       <section className="fin-panel"><DataTable headers={["Reference", "Opportunity", "Action", "Amount / reason", "Recorded", "State"]} empty={!state.audit.some(item => item.action === "Refund requested")}>{state.audit.filter(item => item.action === "Refund requested").map(item => <tr key={item.id}><td><strong>{item.recordId}</strong></td><td>{opportunities.find(opp => opp.id === item.opportunityId)?.name ?? item.opportunityId}</td><td>{item.action}</td><td>{item.remarks}</td><td>{new Date(item.at).toLocaleString("en-IN")}</td><td><StatusLabel>{item.next}</StatusLabel></td></tr>)}</DataTable></section>
     </> : null}
-    {current === "Audit history" ? <>
+    {canAccessCurrent && current === "Audit history" ? <>
       <PageHeading title="Financial audit history" description="Recorded preview actions across payments, pricing and exports." />
       <section className="fin-panel"><DataTable headers={["Record", "Opportunity", "Action", "Previous", "New state", "Actor", "Date & time", "Remarks"]} empty={!state.audit.length}>{state.audit.map(item => <tr key={item.id}><td><strong>{item.recordId}</strong></td><td>{item.opportunityId}</td><td>{item.action}</td><td>{item.previous}</td><td>{item.next}</td><td>{item.by}</td><td>{new Date(item.at).toLocaleString("en-IN")}</td><td>{item.remarks || "—"}</td></tr>)}</DataTable></section>
     </> : null}
