@@ -30,7 +30,7 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [modeFilter, setModeFilter] = useState("All payment modes");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [activeProfile, setActiveProfile] = useState({ id: "ceo", name: "Mohammad Abrar", title: "Superadmin", label: "Super Admin" });
+  const [activeProfile, setActiveProfile] = useState<ReturnType<typeof readActiveCrmRole>>({ id: "ceo", name: "Mohammad Abrar", title: "Superadmin", label: "Super Admin" });
   const [profileHydrated, setProfileHydrated] = useState(false);
   const [notice, setNotice] = useState("");
   const [addingPayment, setAddingPayment] = useState(false);
@@ -139,9 +139,9 @@ export function FinanceWorkspace({ view = "Overview" }: { view?: string }) {
   const actionButton = (label: string, action: () => void, primary = false) => <Button variant={primary ? "primary" : "secondary"} onClick={action}>{label}</Button>;
   const pendingRows = openPayments.slice(0, 5);
   const navigationViews = profileHydrated
-    ? views.filter(item => item.id === "Pricing" ? canViewPricing : canViewPayments)
+    ? views.filter(item => item === "Pricing" ? canViewPricing : canViewPayments)
     : views;
-  const canAccessCurrent = !profileHydrated || navigationViews.some(item => item.id === current);
+  const canAccessCurrent = !profileHydrated || navigationViews.includes(current);
 
   return <ModuleFrame moduleId="finance" moduleName="Payments & Finance" icon="wallet" current={current} views={navigationViews.map(id => ({ id, label: id }))}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
