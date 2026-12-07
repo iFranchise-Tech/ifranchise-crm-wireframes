@@ -382,7 +382,7 @@ function FilterBar({ query, setQuery, category, setCategory, status, setStatus, 
   return <>
     <ListFilterButton isOpen={isOpen} activeCount={activeCount} onPress={() => setIsOpen(true)} />
     <ListFilterDrawer isOpen={isOpen} onOpenChange={setIsOpen} description="Filter this list using the fields shown in its records." onClear={resetFilters} onApply={() => setIsOpen(false)}>
-      <SearchField aria-label="Search events, rules or recipients" placeholder="Search events, rules or recipients" value={query} onChange={setQuery} shape="rounded" className="w-full" />
+      <SearchField aria-label="Search events, rules or recipients" placeholder="Search events, rules or recipients" value={query} onChange={setQuery} shape="rounded" className="w-full sm:col-span-2" />
         {category && setCategory && <Select aria-label="Filter by category" selectedKey={category} onSelectionChange={key => setCategory(String(key))} className="w-full"><SelectItem id="All categories">All categories</SelectItem>{categories.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>}
         {priority && setPriority && <Select aria-label="Filter by priority" selectedKey={priority} onSelectionChange={key => setPriority(String(key))} className="w-full"><SelectItem id="All priorities">All priorities</SelectItem>{priorities.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>}
         {read && setRead && <Select aria-label="Filter by read status" selectedKey={read} onSelectionChange={key => setRead(String(key))} className="w-full"><SelectItem id="All notifications">All notifications</SelectItem><SelectItem id="Unread">Unread</SelectItem><SelectItem id="Read">Read</SelectItem></Select>}

@@ -791,7 +791,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
             onApply={() => setSectionFiltersOpen(false)}
             resultCount={`${section === "Organization hierarchy" ? hierarchyUsers.length : section === "Teams" ? visibleTeams.length : section === "Devices" ? visibleDevices.length : visibleAudit.length} matching records`}
           >
-            <SearchField aria-label={`Search ${section}`} placeholder={section === "Organization hierarchy" ? "Employee or designation" : section === "Teams" ? "Name, department or manager" : section === "Devices" ? "Device, number or employee" : "Person, change or record"} value={query} onChange={setQuery} className="w-full" fieldClassName="ur-field" />
+            <SearchField aria-label={`Search ${section}`} placeholder={section === "Organization hierarchy" ? "Employee or designation" : section === "Teams" ? "Name, department or manager" : section === "Devices" ? "Device, number or employee" : "Person, change or record"} value={query} onChange={setQuery} className="w-full sm:col-span-2" fieldClassName="ur-field" />
             {(section === "Organization hierarchy" || section === "Teams") && <FilterSelect className="w-full" label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />}
             {section === "Teams" && <FilterSelect className="w-full" label="Reporting manager" value={managerFilter} onChange={setManagerFilter} options={managerOptions} />}
             {section === "Devices" && <>

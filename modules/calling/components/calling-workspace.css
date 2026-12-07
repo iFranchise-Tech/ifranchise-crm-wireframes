@@ -254,7 +254,10 @@
 .call-filter-panel { width: min(30rem, 92vw); }
 .call-filter-panel-body { display: grid; align-content: start; gap: 20px; }
 .call-filter-panel-body .call-detail-panel-intro { margin: 0; }
-.call-filter-panel-fields { display: grid; gap: 16px; }
+.call-filter-panel-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.call-filter-panel-fields > * { min-width: 0; }
+.call-filter-panel-fields .call-filter-wide { grid-column: 1 / -1; }
+.call-filter-paired-fields { display: contents; }
 .call-filter-result-count { border-top: 1px solid var(--color-separator-border); padding-top: 16px; color: var(--color-text-secondary); font-size: 13px; }
 .call-form-panel { width: min(36rem, 92vw); }
 .call-form-panel form { display: flex; min-height: 0; flex: 1; flex-direction: column; }
@@ -576,5 +579,4 @@
   .call-team-period > div { min-width: 150px; }
 }
 
-.call-filter-paired-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 480px) { .call-filter-paired-fields { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .call-filter-panel-fields { grid-template-columns: minmax(0, 1fr); } .call-filter-panel-fields .call-filter-wide { grid-column: auto; } }

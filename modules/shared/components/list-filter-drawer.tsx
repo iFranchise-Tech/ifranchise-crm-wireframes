@@ -42,9 +42,9 @@ export function ListFilterDrawer({ isOpen, onOpenChange, title = "Filters", desc
   return <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md" overlayClassName="list-filter-drawer-overlay" className="list-filter-drawer" aria-label={title}>
     <ModalHeader title={title} description={description} className="border-b border-separator-border px-6 pb-4 pt-5" />
     <ModalBody className="px-6 py-4">
-      <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {children}
-        {resultCount ? <p className="text-body-2-regular text-text-secondary" aria-live="polite">{resultCount}</p> : null}
+        {resultCount ? <p className="text-body-2-regular text-text-secondary sm:col-span-2" aria-live="polite">{resultCount}</p> : null}
       </div>
     </ModalBody>
     <ModalFooter className="border-t border-separator-border px-6 pb-5 pt-4">
