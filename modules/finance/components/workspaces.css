@@ -449,6 +449,10 @@
 .mis-filter-date-heading span { color: var(--color-text-secondary); font-size: 12px; }
 .mis-filter-date-heading button { flex: none; }
 .mis-filter-date-controls { display: flex; flex: none; align-items: center; gap: 6px; }
+.mis-filter-range-select { min-width: 124px; flex: 1 1 auto; }
+.mis-filter-calendar-trigger { display: flex; min-height: 36px; flex: none; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--color-border-button-default); border-radius: 10px; background: var(--color-background-primary-default); padding: 8px 10px; color: var(--color-text-primary); font-size: 12px; white-space: nowrap; box-shadow: var(--shadow-xs); }
+.mis-filter-calendar-trigger:hover { border-color: var(--color-border-button-hover); background: var(--color-background-primary-hover); }
+.mis-filter-calendar-trigger svg { width: 16px; height: 16px; flex: none; color: var(--color-foreground-icon-secondary); }
 .mis-calendar-year { width: 84px; flex: none; }
 .mis-calendar-year-trigger { min-height: 34px !important; padding-inline: 8px !important; font-size: 12px !important; }
 .mis-filter-date-card > [role="application"] { display: block; width: 100%; }
@@ -458,6 +462,7 @@
 .mis-filter-select { min-width: 0; }
 .mis-filter-result-count { margin: 0; color: var(--color-text-tertiary); font-size: 12px; }
 .mis-filter-footer { flex: none; justify-content: space-between !important; border-top: 1px solid var(--color-separator-border); background: var(--color-background-full); padding: 14px 24px !important; }
+@media (max-width: 480px) { .mis-filter-date-heading { align-items: stretch; flex-direction: column; } .mis-filter-date-controls { width: 100%; min-width: 0; } .mis-filter-range-select { min-width: 0; } .mis-export-date-popover { width: min(346px, calc(100vw - 1rem)) !important; min-width: 0; } }
 .mis-export-modal { max-height: min(88vh, 760px); gap: 0 !important; overflow: hidden !important; padding: 0 !important; }
 .mis-export-header { flex: none; align-items: center !important; border-bottom: 1px solid var(--color-separator-border); padding-block: 20px !important; }
 .mis-export-header h2 { color: var(--color-text-primary); }
@@ -482,6 +487,8 @@
 .mis-export-date-trigger:hover { background: var(--color-background-primary-hover); border-color: var(--color-border-button-hover); }
 .mis-export-date-trigger svg { width: 16px; height: 16px; flex: none; color: var(--color-foreground-icon-secondary); }
 .mis-export-date-popover { width: 346px !important; min-width: 346px; max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; }
+.mis-export-date-popover [class~="w-[326px]"] { width: 100%; min-width: 0; }
+.mis-export-date-popover [role="grid"] { width: 100%; }
 .mis-export-summary small { color: var(--color-text-tertiary); font-size: 11px; }
 .mis-export-columns { display: grid; gap: 10px; }
 .mis-export-columns > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

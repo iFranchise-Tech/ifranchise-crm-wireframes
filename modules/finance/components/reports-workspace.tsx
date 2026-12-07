@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { RiArrowDownSLine, RiArrowRightSLine, RiBarChartBoxLine, RiBriefcaseLine, RiBuildingLine, RiDownloadLine, RiFacebookFill, RiFilter3Line, RiInformationLine, RiMetaFill, RiPhoneLine, RiSearchLine, RiUserHeartLine, RiUserLine, RiUserSearchLine, RiWalkLine, RiWallet3Line, RiWhatsappFill } from "@remixicon/react";
+import { RiArrowDownSLine, RiArrowRightSLine, RiBarChartBoxLine, RiBriefcaseLine, RiBuildingLine, RiCalendarEventLine, RiDownloadLine, RiFacebookFill, RiFilter3Line, RiInformationLine, RiMetaFill, RiPhoneLine, RiSearchLine, RiUserHeartLine, RiUserLine, RiUserSearchLine, RiWalkLine, RiWallet3Line, RiWhatsappFill } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
@@ -142,6 +142,13 @@ function dateRangeLabel(from: string, to: string) {
   return `${formatter.format(parseDate(from).toDate("UTC"))} – ${formatter.format(parseDate(to).toDate("UTC"))}`;
 }
 
+function reportRangeLabel(range: string, from: string, to: string) {
+  if (range === "All time") return "All dates";
+  if (range === "Custom range") return dateRangeLabel(from, to);
+  if (range === "Last month") return monthRangeLabel();
+  return range;
+}
+
 function reportDateLabel(value: string, includeTime = false) {
   const key = reportDateKey(value);
   if (key && !value.includes("T")) {
@@ -246,6 +253,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const [to, setTo] = useState("");
   const [calendarRange, setCalendarRange] = useState<{ start: CalendarDate; end: CalendarDate } | null>(null);
   const [calendarFocus, setCalendarFocus] = useState<CalendarDate>(() => parseDate(reportTodayKey()));
+  const [filterCalendarOpen, setFilterCalendarOpen] = useState(false);
   const [brand, setBrand] = useState("All brands");
   const [employee, setEmployee] = useState("All employees");
   const [team, setTeam] = useState("All teams");
@@ -511,7 +519,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
       downloadBlob(`${base}.csv`, [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n"), "text/csv;charset=utf-8");
     } else {
-      const pdfLines = [current === "Overview" ? `Performance overview · ${performanceTab}` : current, `Date range: ${range === "Custom range" ? dateRangeLabel(from, to) : range === "Last month" ? monthRangeLabel() : range}`, "", headers.join("  |  "), ...rows.map(row => row.join("  |  "))];
+      const pdfLines = [current === "Overview" ? `Performance overview · ${performanceTab}` : current, `Date range: ${reportRangeLabel(range, from, to)}`, "", headers.join("  |  "), ...rows.map(row => row.join("  |  "))];
       downloadBlob(`${base}.pdf`, makePdf(pdfLines), "application/pdf");
     }
     const entry = createAudit("REPORT-EXPORT", "", `Filtered report ${exportFormat.toUpperCase()} exported`, "—", "Complete", actor, `${current} · ${exportRows.length} rows · ${selectedExportColumns.map(column => column.label).join(", ")} · ${range}`);
@@ -555,12 +563,12 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     setExportOpen(true);
   }
   const exportModal = canExport ? <Modal isOpen={exportOpen} onOpenChange={setExportOpen} size="lg" className="mis-export-modal">
-    <ModalHeader className="mis-export-header" title="Export report" description={`${current === "Overview" ? `Performance overview · ${performanceTab}` : current} · ${range === "Custom range" ? dateRangeLabel(from, to) : range === "Last month" ? monthRangeLabel() : range}`} />
+    <ModalHeader className="mis-export-header" title="Export report" description={`${current === "Overview" ? `Performance overview · ${performanceTab}` : current} · ${reportRangeLabel(range, from, to)}`} />
     <ModalBody className="mis-export-body">
       <section className="mis-export-formats"><h3>File format</h3><div role="radiogroup" aria-label="File format">{(["xlsx", "csv", "pdf"] as const).map((format, index) => <button key={format} type="button" role="radio" aria-checked={exportFormat === format} tabIndex={exportFormat === format ? 0 : -1} className={exportFormat === format ? "is-selected" : ""} onClick={() => setExportFormat(format)} onKeyDown={event => { if (event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowUp") { event.preventDefault(); const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1; const next = (["xlsx", "csv", "pdf"] as const)[(index + direction + 3) % 3]; setExportFormat(next); document.getElementById(`mis-export-format-${next}`)?.focus(); } }} id={`mis-export-format-${format}`}><FontAwesomeIcon icon={byPrefixAndName.fas["square-down"]} aria-hidden="true" /><span><strong>{format === "xlsx" ? "Excel" : format.toUpperCase()}</strong><small>.{format}</small></span></button>)}</div></section>
       <section className="mis-export-summary"><strong>{exportRows.length} matching records</strong><p>All matching records across every page will be included, with only your selected columns.</p><div className="mis-export-summary-meta"><span><small>Date range</small><span className="mis-export-date-control"><Dropdown isOpen={exportCalendarOpen} onOpenChange={setExportCalendarOpen}>
-        <DropdownTrigger className="mis-export-date-trigger" aria-label={`Choose date range, ${range === "Custom range" ? dateRangeLabel(from, to) : range === "Last month" ? monthRangeLabel() : range}`} aria-expanded={exportCalendarOpen}>
-          <span>{range === "All time" ? "All dates" : range === "Custom range" ? dateRangeLabel(from, to) : range === "Last month" ? monthRangeLabel() : range}</span><RiArrowDownSLine aria-hidden="true" />
+        <DropdownTrigger className="mis-export-date-trigger" aria-label={`Choose date range, ${reportRangeLabel(range, from, to)}`} aria-expanded={exportCalendarOpen}>
+          <span>{reportRangeLabel(range, from, to)}</span><RiArrowDownSLine aria-hidden="true" />
         </DropdownTrigger>
         <DropdownPopover aria-label="Choose export date range" placement="bottom start" shouldFlip={false} className="mis-export-date-popover w-[346px]">
           <DateRangeCalendar aria-label="Choose export date range" visibleMonths={1} yearPicker={<Select aria-label="Calendar year" selectedKey={String(calendarFocus.year)} className="mis-calendar-year" triggerClassName="mis-calendar-year-trigger" onSelectionChange={key => setCalendarFocus(parseDate(`${String(key)}-${String(calendarFocus.month).padStart(2, "0")}-01`))}>{calendarYears.map(year => <SelectItem key={year} id={year}>{year}</SelectItem>)}</Select>} value={calendarRange} focusedValue={calendarFocus} onFocusChange={setCalendarFocus} onChange={value => { setCalendarRange(value); if (!value) return; setCalendarFocus(value.start); setRange("Custom range"); setFrom(value.start.toString()); setTo(value.end.toString()); setExportCalendarOpen(false); }} />
@@ -571,15 +579,14 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     </ModalBody>
     <ModalFooter className="mis-export-footer"><span>{exportRows.length} records · {selectedExportColumns.length} columns</span><div><Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button><Button leadingIcon={SquareDownLeadingIcon} onClick={downloadReport} disabled={!selectedExportColumns.length}>{`Download ${exportFormat.toUpperCase()}`}</Button></div></ModalFooter>
   </Modal> : null;
-  const clearFilters = () => { setSearch(""); setBrand("All brands"); setEmployee("All employees"); setTeam("All teams"); setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); setStage("All stages"); };
+  const clearFilters = () => { setSearch(""); setBrand("All brands"); setEmployee("All employees"); setTeam("All teams"); setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); setFilterCalendarOpen(false); setStage("All stages"); };
   const reportFilterControl = <span className="mis-filter-button-wrap"><Button variant="secondary" iconOnly leadingIcon={RiFilter3Line} className="mis-filter-button" aria-label="Report filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)} />{activeFilterCount ? <span className="fin-report-filter-count" aria-label={`${activeFilterCount} active filters`}>{activeFilterCount}</span> : null}</span>;
-  const filtersPanel = <Modal isOpen={filtersOpen} onOpenChange={setFiltersOpen} size="md" overlayClassName="mis-filter-overlay" className="mis-filter-drawer">
+  const filtersPanel = <Modal isOpen={filtersOpen} onOpenChange={open => { setFiltersOpen(open); if (!open) setFilterCalendarOpen(false); }} size="md" overlayClassName="mis-filter-overlay" className="mis-filter-drawer">
     <ModalHeader className="mis-filter-header" title="Filters" description="Choose a date range and narrow the report results." />
     <ModalBody className="mis-filter-body"><div className="mis-filter-fields">
       <Input label="Search records" aria-label="Search report records" placeholder="Name, opportunity or source" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="fin-input" />
       <section className="mis-filter-date-card" aria-label="Date range filter">
-        <div className="mis-filter-date-heading"><div><strong>Date range</strong><span>{range === "All time" ? "All dates" : range === "Custom range" ? dateRangeLabel(from, to) : monthRangeLabel()}</span></div><div className="mis-filter-date-controls"><Select aria-label="Calendar year" selectedKey={String(calendarFocus.year)} className="mis-calendar-year" triggerClassName="mis-calendar-year-trigger" onSelectionChange={key => setCalendarFocus(parseDate(`${String(key)}-${String(calendarFocus.month).padStart(2, "0")}-01`))}>{calendarYears.map(year => <SelectItem key={year} id={year}>{year}</SelectItem>)}</Select><Button variant="ghost" size="small" onClick={() => { setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); }}>All dates</Button></div></div>
-        <DateRangeCalendar aria-label="Choose report date range" visibleMonths={1} value={calendarRange} focusedValue={calendarFocus} onFocusChange={setCalendarFocus} onChange={value => { setCalendarRange(value); if (!value) return; setCalendarFocus(value.start); setRange("Custom range"); setFrom(value.start.toString()); setTo(value.end.toString()); }} />
+        <div className="mis-filter-date-heading"><div><strong>Date range</strong><span>{reportRangeLabel(range, from, to)}</span></div><div className="mis-filter-date-controls"><Select aria-label="Choose report date range" selectedKey={range} className="mis-filter-range-select" onSelectionChange={key => { const nextRange = String(key); setRange(nextRange); if (nextRange === "Custom range") { setFilterCalendarOpen(true); return; } setFrom(""); setTo(""); setCalendarRange(null); }}>{["All time", "Today", "Yesterday", "This week", "Last week", "This month", "Last month", "This quarter", "Custom range"].map(item => <SelectItem key={item} id={item}>{item === "All time" ? "All dates" : item}</SelectItem>)}</Select><Dropdown isOpen={filterCalendarOpen} onOpenChange={setFilterCalendarOpen}><DropdownTrigger className="mis-filter-calendar-trigger" aria-label="Choose custom report dates" aria-expanded={filterCalendarOpen}><RiCalendarEventLine aria-hidden="true" /><span>{range === "Custom range" ? "Edit dates" : "Custom dates"}</span></DropdownTrigger><DropdownPopover aria-label="Choose report date range" placement="bottom end" className="mis-export-date-popover"><DateRangeCalendar aria-label="Choose report date range" visibleMonths={1} yearPicker={<Select aria-label="Calendar year" selectedKey={String(calendarFocus.year)} className="mis-calendar-year" triggerClassName="mis-calendar-year-trigger" onSelectionChange={key => setCalendarFocus(parseDate(`${String(key)}-${String(calendarFocus.month).padStart(2, "0")}-01`))}>{calendarYears.map(year => <SelectItem key={year} id={year}>{year}</SelectItem>)}</Select>} value={calendarRange} focusedValue={calendarFocus} onFocusChange={setCalendarFocus} onChange={value => { setCalendarRange(value); if (!value) return; setCalendarFocus(value.start); setRange("Custom range"); setFrom(value.start.toString()); setTo(value.end.toString()); setFilterCalendarOpen(false); }} /><Button variant="ghost" size="small" onClick={() => { setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); setFilterCalendarOpen(false); }}>All dates</Button></DropdownPopover></Dropdown></div></div>
       </section>
       <div className="mis-filter-select-grid">
         <Select label="Team" aria-label="Filter team" selectedKey={team} className="mis-filter-select" onSelectionChange={key => setTeam(String(key))}><SelectItem id="All teams">All teams</SelectItem>{teams.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
