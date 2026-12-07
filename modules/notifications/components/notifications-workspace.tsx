@@ -19,6 +19,7 @@ import { Dropdown, DropdownDivider, DropdownItem, DropdownPopover, DropdownTrigg
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
+import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
 import { useMeetingProfile } from "@/modules/meetings/store";
 import { canViewRecord } from "@/modules/meetings/records";
 import { meetingProfiles } from "@/modules/meetings/records";
@@ -365,6 +366,8 @@ function NoticeRow({ item, onOpen, onRead, roomy = false }: { item: Notice; onOp
 }
 function PriorityPill({ priority }: { priority: NotificationPriority }) { const styles: Record<NotificationPriority, string> = { Low: "bg-background-secondary-default text-text-tertiary", Normal: "bg-background-secondary-default text-text-secondary", High: "bg-notification-information-background text-notification-information-foreground", Critical: "bg-notification-error-background text-notification-error-foreground" }; return <span className={`rounded-full px-2 py-0.5 text-caption-1-semibold ${styles[priority]}`}>{priority}</span>; }
 function FilterBar({ query, setQuery, category, setCategory, status, setStatus, statusOptions, channel, setChannel, priority, setPriority, module, setModule, date, setDate, read, setRead, rule, setRule, ruleOptions = [] }: { query: string; setQuery: (value: string) => void; category?: string; setCategory?: (value: string) => void; status?: string; setStatus?: (value: string) => void; statusOptions?: string[]; channel?: string; setChannel?: (value: string) => void; priority?: string; setPriority?: (value: string) => void; module?: string; setModule?: (value: string) => void; date?: string; setDate?: (value: string) => void; read?: string; setRead?: (value: string) => void; rule?: string; setRule?: (value: string) => void; ruleOptions?: { id: string; name: string }[] }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const activeCount = [Boolean(query.trim()), category && category !== "All categories", priority && priority !== "All priorities", read && read !== "All notifications", module && module !== "All modules", status && status !== "All statuses", channel && channel !== "All channels", date && date !== "All time", rule && rule !== "All rules"].filter(Boolean).length;
   const resetFilters = () => {
     setQuery("");
     setCategory?.("All categories");
@@ -376,12 +379,10 @@ function FilterBar({ query, setQuery, category, setCategory, status, setStatus, 
     setDate?.("All time");
     setRule?.("All rules");
   };
-  return <Dropdown>
-    <DropdownTrigger aria-label="Open filters" className="notification-filter-trigger"><RiFilter3Line className="size-4 text-text-white" /></DropdownTrigger>
-    <DropdownPopover aria-label="Filters" placement="bottom end" className="w-[min(36rem,calc(100vw-2rem))]" dialogClassName="gap-3 p-4">
-      <h2 className="text-body-2-medium text-text-primary">Filters</h2>
+  return <>
+    <ListFilterButton isOpen={isOpen} activeCount={activeCount} onPress={() => setIsOpen(true)} />
+    <ListFilterDrawer isOpen={isOpen} onOpenChange={setIsOpen} description="Filter this list using the fields shown in its records." onClear={resetFilters} onApply={() => setIsOpen(false)}>
       <SearchField aria-label="Search events, rules or recipients" placeholder="Search events, rules or recipients" value={query} onChange={setQuery} shape="rounded" className="w-full" />
-      <div className="grid gap-3 sm:grid-cols-2">
         {category && setCategory && <Select aria-label="Filter by category" selectedKey={category} onSelectionChange={key => setCategory(String(key))} className="w-full"><SelectItem id="All categories">All categories</SelectItem>{categories.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>}
         {priority && setPriority && <Select aria-label="Filter by priority" selectedKey={priority} onSelectionChange={key => setPriority(String(key))} className="w-full"><SelectItem id="All priorities">All priorities</SelectItem>{priorities.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>}
         {read && setRead && <Select aria-label="Filter by read status" selectedKey={read} onSelectionChange={key => setRead(String(key))} className="w-full"><SelectItem id="All notifications">All notifications</SelectItem><SelectItem id="Unread">Unread</SelectItem><SelectItem id="Read">Read</SelectItem></Select>}
@@ -390,10 +391,8 @@ function FilterBar({ query, setQuery, category, setCategory, status, setStatus, 
         {channel && setChannel && <Select aria-label="Filter by channel" selectedKey={channel} onSelectionChange={key => setChannel(String(key))} className="w-full"><SelectItem id="All channels">All channels</SelectItem>{["In-app", "Email", "SMS", "WhatsApp", "Push", "Google Calendar", "Google Meet", "Meta Conversions API"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>}
         {date && setDate && <Select aria-label="Filter by date" selectedKey={date} onSelectionChange={key => setDate(String(key))} className="w-full"><SelectItem id="All time">All time</SelectItem><SelectItem id="Last 7 days">Last 7 days</SelectItem><SelectItem id="Last 30 days">Last 30 days</SelectItem><SelectItem id="Last 90 days">Last 90 days</SelectItem></Select>}
         {rule && setRule && <Select aria-label="Filter by automation rule" selectedKey={rule} onSelectionChange={key => setRule(String(key))} className="w-full"><SelectItem id="All rules">All rules</SelectItem>{ruleOptions.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select>}
-      </div>
-      <Button variant="secondary" size="small" onClick={resetFilters}>Clear filters</Button>
-    </DropdownPopover>
-  </Dropdown>;
+    </ListFilterDrawer>
+  </>;
 }
 function RuleRow({ rule, lastExecution, canManage, onView, onEdit, onToggle, onDuplicate, onHistory, onDelete }: { rule: AutomationRule; lastExecution?: Execution; canManage: boolean; onView: () => void; onEdit: () => void; onToggle: () => void; onDuplicate: () => void; onHistory: () => void; onDelete: () => void }) {
   return <article className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><button type="button" className="text-start text-body-medium text-text-primary hover:underline" onClick={onView}>{rule.name}</button>{rule.protected && <span className="inline-flex items-center gap-1 rounded-full bg-background-secondary-default px-2 py-0.5 text-caption-1-regular text-text-tertiary"><RiLockLine className="size-3" />Protected</span>}</div><p className={`mt-1 text-caption-1-regular ${muted}`}>{rule.module ?? moduleForCategory(rule.category)} · {rule.trigger}</p><p className="mt-2 line-clamp-1 text-body-2-regular text-text-secondary">{rule.action}</p><p className="mt-1 text-caption-1-regular text-text-tertiary">{rule.channel} · {rule.timing} · Last run {lastExecution ? relativeDate(lastExecution.at) : "not run yet"}</p></div><div className="flex shrink-0 items-center gap-2 self-end sm:self-center"><StatusPill status={rule.protected ? "Protected" : rule.active ? "Active" : "Inactive"} /><Dropdown><DropdownTrigger aria-label={`Actions for ${rule.name}`} className="inline-flex size-9 items-center justify-center rounded-xl text-foreground-icon-secondary hover:bg-background-secondary-hover"><RiMoreLine className="size-5" /></DropdownTrigger><DropdownPopover aria-label={`${rule.name} actions`} placement="bottom end" className="w-[210px]"><DropdownItem onSelect={onView}>View details</DropdownItem>{!rule.protected && canManage && <><DropdownItem onSelect={onEdit}>Edit rule</DropdownItem><DropdownItem onSelect={onDuplicate}>Duplicate</DropdownItem><DropdownItem onSelect={onToggle}>{rule.active ? "Pause rule" : "Resume rule"}</DropdownItem><DropdownDivider /><DropdownItem onSelect={onDelete} className="text-text-error-primary"><RiDeleteBinLine />Delete rule</DropdownItem></>}<DropdownItem onSelect={onHistory}>View history</DropdownItem></DropdownPopover></Dropdown></div></article>;

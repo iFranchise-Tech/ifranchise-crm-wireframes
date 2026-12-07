@@ -617,6 +617,11 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
   const [period, setPeriod] = useState("All dates");
   const [direction, setDirection] = useState("All directions");
   const [status, setStatus] = useState("All statuses");
+  const [employeeFilter, setEmployeeFilter] = useState("All employees");
+  const [callbackFilter, setCallbackFilter] = useState("Any callback status");
+  const [openFlagFilter, setOpenFlagFilter] = useState("Any flag status");
+  const [callCountFilter, setCallCountFilter] = useState("Any call count");
+  const [talkTimeFilter, setTalkTimeFilter] = useState("Any talk time");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<string | null>(null);
@@ -628,22 +633,31 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
     return (!fromDate || call.startedAt.slice(0, 10) >= fromDate)
       && (direction === "All directions" || call.direction === direction)
       && (status === "All statuses" || call.status === status)
+      && (employeeFilter === "All employees" || call.employeeName === employeeFilter)
       && (!query || `${call.id} ${call.contactName ?? ""} ${call.phone} ${call.employeeName}`.toLowerCase().includes(query));
   });
-  const employees = [...new Set(filteredCalls.map(call => call.employeeName))].filter(name => !search.trim() || filteredCalls.some(call => call.employeeName === name)).sort((a, b) => a.localeCompare(b));
+  const candidateEmployees = [...new Set(calls.map(call => call.employeeName))].sort((a, b) => a.localeCompare(b));
+  const employees = candidateEmployees.filter(name => {
+    const employeeCalls = filteredCalls.filter(call => call.employeeName === name);
+    const callbacksDue = employeeCalls.some(callbackRequired);
+    const openFlags = flags.some(flag => flag.employeeName === name && flag.status !== "Resolved" && flag.status !== "Dismissed");
+    const hasTalkTime = employeeCalls.some(call => connected(call) && call.durationSeconds > 0);
+    return (callCountFilter === "Any call count" || (callCountFilter === "Has calls" ? employeeCalls.length > 0 : employeeCalls.length === 0))
+      && (callbackFilter === "Any callback status" || (callbackFilter === "Callbacks due" ? callbacksDue : !callbacksDue))
+      && (talkTimeFilter === "Any talk time" || (talkTimeFilter === "Has talk time" ? hasTalkTime : !hasTalkTime))
+      && (openFlagFilter === "Any flag status" || (openFlagFilter === "Has open flags" ? openFlags : !openFlags));
+  });
   const rows = selectedEmployee ? filteredCalls.filter(call => call.employeeName === selectedEmployee) : [];
   const callRows = rows.filter(call => callTab === "Outgoing" ? call.direction === "Outgoing" : callTab === "Incoming" ? call.direction === "Incoming" : callTab === "Connected" ? connected(call) : callTab === "Missed" ? call.status === "Missed" : callTab === "Callbacks" ? callbackRequired(call) : true).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const overviewCalls = selectedEmployee ? rows : filteredCalls;
   const overviewConnectedCalls = overviewCalls.filter(connected);
   const tabs = ["All calls", "Outgoing", "Incoming", "Connected", "Missed", "Callbacks"];
-  const filterCount = [direction !== "All directions", status !== "All statuses"].filter(Boolean).length;
-  const resetFilters = () => { setSearch(""); setDirection("All directions"); setStatus("All statuses"); };
+  const filterCount = [Boolean(search.trim()), period !== "All dates", direction !== "All directions", status !== "All statuses", employeeFilter !== "All employees", callbackFilter !== "Any callback status", openFlagFilter !== "Any flag status", callCountFilter !== "Any call count", talkTimeFilter !== "Any talk time"].filter(Boolean).length;
+  const resetFilters = () => { setSearch(""); setPeriod("All dates"); setDirection("All directions"); setStatus("All statuses"); setEmployeeFilter("All employees"); setCallbackFilter("Any callback status"); setOpenFlagFilter("Any flag status"); setCallCountFilter("Any call count"); setTalkTimeFilter("Any talk time"); };
   const selectEmployee = (name: string) => { setSelectedEmployee(name); setCallTab("All calls"); };
   const filtersControl = <Button variant="secondary" iconOnly aria-label="Team call filters" title="Filters" leadingIcon={RiFilter3Line} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}>{filterCount ? <span className="call-filter-count">{filterCount}</span> : null}</Button>;
-  const periodControl = <Select aria-label="Time period" selectedKey={period} onSelectionChange={key => setPeriod(String(key))} className="call-opportunity-period">{["All dates", "Today", "Last 7 days", "Last 30 days"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>;
   const headingActions = <div className="call-module-heading-actions">
-    <Input aria-label={selectedEmployee ? "Search employee calls" : "Search team calling"} placeholder="Search name, number or call ID…" leadingIcon={RiSearchLine} value={search} onChange={setSearch} className="call-opportunity-search" fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" />
-    {periodControl}{filtersControl}
+    {filtersControl}
     <Button variant="secondary" iconOnly leadingIcon={RiBarChart2Line} aria-label={overviewOpen ? "Hide overview" : "Show overview"} aria-pressed={overviewOpen} onClick={() => setOverviewOpen(open => !open)} />
   </div>;
   return <div className="call-team-page">
@@ -678,7 +692,17 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
       <div className="call-team-table-scroll-region"><div className="call-team-table-scroll" onScroll={callsFade.onScroll}><DataTable headers={["Customer / phone number", "Direction", "Employee", "Started", "Talk time", "Call status", "Recording"]} empty={!callRows.length}>{callRows.map(call => <tr key={call.id} className="call-activity-row" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-customer-cell"><span className="call-customer-avatar" aria-hidden="true">{customerInitials(call.contactName)}</span><span className="call-customer-text"><strong>{call.contactName ?? "Unknown number"}</strong><small dir="ltr">{call.phone}</small></span></span></td><td>{call.direction === "Outgoing" ? <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowRightUpLine /></span>Outgoing</span> : <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowLeftDownLine /></span>Incoming</span>}</td><td>{call.employeeName}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><span className="call-recording-cell"><Icon name="phone" />{recordingStatusLabel(call.recording)}</span></td></tr>)}</DataTable></div><ScrollFade progress={callsFade.progress} className="call-team-table-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
     </section>
     </>}
-    <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Narrow team activity by call direction and outcome." resultCount={filteredCalls.length}><div className="call-filter-panel-fields"><Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Status" selectedKey={status} onSelectionChange={key => setStatus(String(key))}>{["All statuses", "Connected", "Completed", "Missed", "Rejected", "Busy", "Failed", "Voicemail suspected"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div></CallFilterDrawer>
+    <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Filter the employee performance columns and call details." resultCount={employees.length}><div className="call-filter-panel-fields">
+      <Input aria-label="Search team calling" label="Search" placeholder="Employee, customer, number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" />
+      <Select label="Date range" selectedKey={period} onSelectionChange={key => setPeriod(String(key))}>{["All dates", "Today", "Last 7 days", "Last 30 days"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Employee" selectedKey={employeeFilter} onSelectionChange={key => setEmployeeFilter(String(key))}><SelectItem id="All employees">All employees</SelectItem>{[...new Set(calls.map(call => call.employeeName))].sort().map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Call status" selectedKey={status} onSelectionChange={key => setStatus(String(key))}>{["All statuses", "Connected", "Completed", "Missed", "Rejected", "Busy", "Failed", "Voicemail suspected"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Calls" selectedKey={callCountFilter} onSelectionChange={key => setCallCountFilter(String(key))}>{["Any call count", "Has calls", "No calls"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Talk time" selectedKey={talkTimeFilter} onSelectionChange={key => setTalkTimeFilter(String(key))}>{["Any talk time", "Has talk time", "No talk time"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Callbacks due" selectedKey={callbackFilter} onSelectionChange={key => setCallbackFilter(String(key))}>{["Any callback status", "Callbacks due", "No callbacks due"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+      <Select label="Open flags" selectedKey={openFlagFilter} onSelectionChange={key => setOpenFlagFilter(String(key))}>{["Any flag status", "Has open flags", "No open flags"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+    </div></CallFilterDrawer>
   </div>;
 }
 

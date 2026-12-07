@@ -22,6 +22,7 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx } from "@/utils/cx";
+import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
 import "./users-roles.css";
 import { initialAudit, initialDepartments, initialDevices, initialRoles, initialUsers } from "../data";
 import { readReportAccessRules, writeReportAccessRules, type ReportAccessRule } from "../report-access";
@@ -417,6 +418,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   const [deptFilter, setDeptFilter] = useState("All departments");
   const [roleFilter, setRoleFilter] = useState("All roles");
   const [usersFiltersOpen, setUsersFiltersOpen] = useState(false);
+  const [sectionFiltersOpen, setSectionFiltersOpen] = useState(false);
   const [managerFilter, setManagerFilter] = useState("All managers");
   const [deviceStatus, setDeviceStatus] = useState("All statuses");
   const [deviceEmployee, setDeviceEmployee] = useState("All employees");
@@ -775,6 +777,33 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
             <ModalFooter className="ur-filter-footer"><Button variant="secondary" onClick={() => { setEmployeeFilter("All employees"); setFilter("All statuses"); setDeptFilter("All departments"); setRoleFilter("All roles"); }}>Clear filters</Button><Button onClick={() => setUsersFiltersOpen(false)}>Done</Button></ModalFooter>
           </Modal>}
 
+          {["Organization hierarchy", "Teams", "Devices", "Audit history"].includes(section) && <ListFilterDrawer
+            isOpen={sectionFiltersOpen}
+            onOpenChange={setSectionFiltersOpen}
+            description={`Filter ${section.toLowerCase()} by the fields shown in the table.`}
+            onClear={() => {
+              setQuery("");
+              if (section === "Organization hierarchy" || section === "Teams") setDeptFilter("All departments");
+              if (section === "Teams") setManagerFilter("All managers");
+              if (section === "Devices") { setDeviceStatus("All statuses"); setDeviceEmployee("All employees"); }
+              if (section === "Audit history") { setAuditAction("All actions"); setAuditActor("Anyone"); }
+            }}
+            onApply={() => setSectionFiltersOpen(false)}
+            resultCount={`${section === "Organization hierarchy" ? hierarchyUsers.length : section === "Teams" ? visibleTeams.length : section === "Devices" ? visibleDevices.length : visibleAudit.length} matching records`}
+          >
+            <SearchField aria-label={`Search ${section}`} placeholder={section === "Organization hierarchy" ? "Employee or designation" : section === "Teams" ? "Name, department or manager" : section === "Devices" ? "Device, number or employee" : "Person, change or record"} value={query} onChange={setQuery} className="w-full" fieldClassName="ur-field" />
+            {(section === "Organization hierarchy" || section === "Teams") && <FilterSelect className="w-full" label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />}
+            {section === "Teams" && <FilterSelect className="w-full" label="Reporting manager" value={managerFilter} onChange={setManagerFilter} options={managerOptions} />}
+            {section === "Devices" && <>
+              <FilterSelect className="w-full" label="Device status" value={deviceStatus} onChange={setDeviceStatus} options={["All statuses", "Pending approval", "Approved", "Revoked", "Deactivated"].map(status => ({ id: status, label: status }))} />
+              <FilterSelect className="w-full" label="Employee" value={deviceEmployee} onChange={setDeviceEmployee} options={[{ id: "All employees", label: "All employees" }, ...users.map(user => ({ id: user.id, label: user.name }))]} />
+            </>}
+            {section === "Audit history" && <>
+              <FilterSelect className="w-full" fit label="Change" value={auditAction} onChange={setAuditAction} options={[{ id: "All actions", label: "All changes" }, ...Array.from(new Set(audit.map(entry => entry.action))).map(action => ({ id: action, label: action }))]} />
+              <FilterSelect className="w-full" fit label="Changed by" value={auditActor} onChange={setAuditActor} options={[{ id: "Anyone", label: "Anyone" }, ...Array.from(new Set(audit.map(entry => entry.actor))).map(actor => ({ id: actor, label: actor }))]} />
+            </>}
+          </ListFilterDrawer>}
+
           {section === "Organization hierarchy" && (
             <div className="flex min-h-0 flex-1 flex-col gap-4">
               {showHierarchyOverview && <div id="hierarchy-overview" className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
@@ -787,8 +816,8 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
               </div>}
               <section className={cx("relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default", hierarchyFullscreen && "fixed inset-4 z-40 bg-background-full shadow-xl")}>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-background-primary-default p-3">
-                  <SearchField aria-label="Search employee hierarchy" placeholder="Search employee or designation" value={query} onChange={setQuery} className="min-w-56 flex-1" fieldClassName="ur-field" />
                   <div className="flex flex-wrap items-center gap-2">
+                    <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deptFilter !== "All departments")} onPress={() => setSectionFiltersOpen(true)} />
                     <div className="flex shrink-0 items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1">
                       <IconButton aria-label="Org chart view" title="Org chart view" icon={RiOrganizationChart} className={cx(hierarchyMode === "Org Chart" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setHierarchyMode("Org Chart")} />
                       <IconButton aria-label="List view" title="List view" icon={RiListCheck2} className={cx(hierarchyMode === "List View" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setHierarchyMode("List View")} />
@@ -796,7 +825,6 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                     {hierarchyMode === "Org Chart" && <div className="flex items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1"><IconButton aria-label="Zoom out" icon={RiZoomOutLine} disabled={hierarchyZoom <= 40} onClick={() => setHierarchyZoom(value => Math.max(40, value - 10))} /><span className="min-w-12 text-center text-caption-1-medium text-text-secondary">{hierarchyZoom}%</span><IconButton aria-label="Zoom in" icon={RiZoomInLine} disabled={hierarchyZoom >= 130} onClick={() => setHierarchyZoom(value => Math.min(130, value + 10))} /></div>}
                     {hierarchyMode === "Org Chart" && <IconButton aria-label="Fit chart to screen" title="Fit chart to screen" icon={RiFocus3Line} onClick={fitHierarchyToScreen} />}
                     {hierarchyMode === "Org Chart" && <IconButton aria-label={hierarchyFullscreen ? "Exit expanded chart" : "Expand chart"} icon={hierarchyFullscreen ? RiFullscreenExitLine : RiFullscreenLine} onClick={() => setHierarchyFullscreen(value => !value)} />}
-                    <FilterSelect fit label="Filter by department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />
                   </div>
                 </div>
                 <div className={cx("grid min-h-0 flex-1 grid-cols-1", selectedHierarchyUser && "xl:grid-cols-[minmax(0,1fr)_22rem]")}>
@@ -961,11 +989,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
           {section === "Teams" && (
             <Panel scroll>
-              <Toolbar>
-                <SearchField aria-label="Search teams" placeholder="Search name, department or manager" value={query} onChange={setQuery} className="min-w-48 flex-1" fieldClassName="ur-field" />
-                <FilterSelect label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />
-                <FilterSelect label="Reporting manager" value={managerFilter} onChange={setManagerFilter} options={managerOptions} />
-              </Toolbar>
+              <Toolbar><ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deptFilter !== "All departments") + Number(managerFilter !== "All managers")} onPress={() => setSectionFiltersOpen(true)} /></Toolbar>
               <TableScroll>
                 <Table className="ur-people" aria-label="Reporting relationships">
                   <TableHeader columns={reportColumns}>
@@ -994,11 +1018,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
           {section === "Devices" && (
             <Panel scroll>
-              <Toolbar>
-                <SearchField aria-label="Search devices" placeholder="Search device, number or employee" value={query} onChange={setQuery} className="min-w-48 flex-1" fieldClassName="ur-field" />
-                <FilterSelect label="Device status" value={deviceStatus} onChange={setDeviceStatus} options={["All statuses", "Pending approval", "Approved", "Revoked", "Deactivated"].map(status => ({ id: status, label: status }))} />
-                <FilterSelect label="Employee" value={deviceEmployee} onChange={setDeviceEmployee} options={[{ id: "All employees", label: "All employees" }, ...users.map(user => ({ id: user.id, label: user.name }))]} />
-              </Toolbar>
+              <Toolbar><ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deviceStatus !== "All statuses") + Number(deviceEmployee !== "All employees")} onPress={() => setSectionFiltersOpen(true)} /></Toolbar>
               <p className="shrink-0 border-b border-separator-border px-4 py-3 text-caption-1-regular text-text-tertiary">Only approved devices are eligible for access. Account status and assigned permissions still apply.</p>
               <TableScroll>
               <Table aria-label="Devices" onRowAction={key => setDeviceDetail(devices.find(device => device.id === String(key)) || null)}>
@@ -1039,9 +1059,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
           {section === "Audit history" && (
             <Panel scroll>
               <Toolbar>
-                <SearchField aria-label="Search audit history" placeholder="Search person, change or record" value={query} onChange={setQuery} className="min-w-48 flex-1" fieldClassName="ur-field" />
-                <FilterSelect fit label="Change" value={auditAction} onChange={setAuditAction} options={[{ id: "All actions", label: "All changes" }, ...Array.from(new Set(audit.map(entry => entry.action))).map(action => ({ id: action, label: action }))]} />
-                <FilterSelect fit label="Changed by" value={auditActor} onChange={setAuditActor} options={[{ id: "Anyone", label: "Anyone" }, ...Array.from(new Set(audit.map(entry => entry.actor))).map(actor => ({ id: actor, label: actor }))]} />
+                <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(auditAction !== "All actions") + Number(auditActor !== "Anyone")} onPress={() => setSectionFiltersOpen(true)} />
                 <span className="ms-auto flex shrink-0 gap-2">
                   <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={() => exportExcel(visibleAudit)}>Excel</Button>
                   <Button variant="secondary" size="small" leadingIcon={RiFilePdf2Line} onClick={() => exportPdf(visibleAudit)}>PDF</Button>
