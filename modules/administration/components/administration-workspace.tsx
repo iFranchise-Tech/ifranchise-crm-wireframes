@@ -331,7 +331,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
         </ListFilterDrawer>
         {selected.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-separator-border bg-background-secondary-default px-4 py-3" role="region" aria-label="Selected record actions">
           <span className="mr-auto text-body-2-medium text-text-primary">{selected.length} selected</span>
-          <Button variant="secondary" size="small" onClick={exportSelected}>Export .xlsx</Button>
+          <Button variant="secondary" size="small" onClick={exportSelected}>Export</Button>
           {screen?.supportsDeactivate && <Button variant="secondary" size="small" onClick={() => changeStatus(selected, section === "Security & Devices" ? "Revoked" : "Deactivated")}>{section === "Security & Devices" ? "Revoke selected devices" : "Deactivate selected"}</Button>}
           {section === "Integrations" && (profile === "IT Administrator" || profile === "CEO / Super Admin") && <Button variant="danger" size="small" onClick={removeSelectedIntegrations}>Remove selected</Button>}
           <Button variant="ghost" size="small" onClick={() => setSelected([])}>Clear selection</Button>

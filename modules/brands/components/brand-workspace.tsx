@@ -59,6 +59,7 @@ import { portraitFor } from "@/modules/users-roles/portrait";
 import { Select as BoardSelect, SelectItem } from "@/components/base/select/select";
 import { cx } from "@/utils/cx";
 import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
+import { DateRangeFilter, isWithinDateRange } from "@/modules/shared/components/date-range-filter";
 import {
   documents,
   emoriInvoiceSummary,
@@ -256,11 +257,13 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
   const [oppStage, setOppStage] = useState(stage && stages.includes(stage as Stage) ? stage : "All stages");
   const [model, setModel] = useState("All models");
   const [oppLocation, setOppLocation] = useState("All locations");
-  const [oppDateRange, setOppDateRange] = useState("All dates");
+  const [oppDateFrom, setOppDateFrom] = useState("");
+  const [oppDateTo, setOppDateTo] = useState("");
   const [dealStage, setDealStage] = useState(stage && stages.includes(stage as Stage) ? stage : "All");
   const [dealPayment, setDealPayment] = useState("All payments");
   const [dealLocation, setDealLocation] = useState("All locations");
-  const [dealClosure, setDealClosure] = useState("All dates");
+  const [dealClosureFrom, setDealClosureFrom] = useState("");
+  const [dealClosureTo, setDealClosureTo] = useState("");
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showOpportunityOverview, setShowOpportunityOverview] = useState(false);
@@ -280,7 +283,7 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
   useEffect(() => {
     setPage(1);
     setOpenId(focus && (section === "Opportunities" || section === "Deals") ? focus : null);
-  }, [brand.id, query, oppStage, model, oppLocation, oppDateRange, dealStage, dealPayment, dealLocation, dealClosure, section, focus]);
+  }, [brand.id, query, oppStage, model, oppLocation, oppDateFrom, oppDateTo, dealStage, dealPayment, dealLocation, dealClosureFrom, dealClosureTo, section, focus]);
 
   useEffect(() => {
     if (focus?.startsWith("DOC-")) setDocTab("Documents");
@@ -313,18 +316,12 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
     return (oppStage === "All stages" || item.stage === oppStage)
       && (model === "All models" || item.model === model)
       && (oppLocation === "All locations" || item.city === oppLocation)
-      && (oppDateRange === "All dates" || inRange(item.created, oppDateRange))
+      && isWithinDateRange(item.created, oppDateFrom, oppDateTo)
       && haystack.includes(query.trim().toLowerCase());
   });
   const dealLocations = Array.from(new Set(brandOpps.filter(item => item.dealValue != null).map(item => item.city))).sort();
   const deals = brandOpps.filter(item => {
-    const closure = item.closure ? new Date(`${item.closure}T00:00:00`) : null;
-    const today = new Date(`${reviewDate}T00:00:00`);
-    const day = 24 * 60 * 60 * 1000;
-    const inClosure = dealClosure === "All dates"
-      || (!!closure && dealClosure === "This month" && closure.getFullYear() === today.getFullYear() && closure.getMonth() === today.getMonth())
-      || (!!closure && dealClosure === "Next 30 days" && closure >= today && closure <= new Date(today.getTime() + 30 * day))
-      || (!!closure && dealClosure === "Past 30 days" && closure < today && closure >= new Date(today.getTime() - 30 * day));
+    const inClosure = item.closure ? isWithinDateRange(item.closure, dealClosureFrom, dealClosureTo) : !dealClosureFrom && !dealClosureTo;
     const haystack = `${item.id} ${item.customer} ${item.contact} ${item.city} ${item.model}`.toLowerCase();
     return item.dealValue != null
       && (dealStage === "All" || item.stage === dealStage)
@@ -485,7 +482,7 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
                 </div>}
                 <section className="bp-list-card" aria-label="Opportunity list">
                   <div className="bp-opportunity-toolbar">
-                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), oppStage !== "All stages", model !== "All models", oppLocation !== "All locations", oppDateRange !== "All dates"].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
+                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), oppStage !== "All stages", model !== "All models", oppLocation !== "All locations", Boolean(oppDateFrom || oppDateTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
                   </div>
                   <div className="bp-table-card bp-list-table-wrap">
                     <DataTable rows={visibleRows} mode="opportunity" onOpen={setOpenId} />
@@ -517,7 +514,7 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
                 <header className="bp-hello"><div><h2>Deals</h2><p>Franchise deals and their current status for {brand.name}.</p></div></header>
                 <section className="bp-list-card bp-deals-list" aria-label="Deals list">
                   <div className="bp-deals-toolbar">
-                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), dealStage !== "All", dealPayment !== "All payments", dealLocation !== "All locations", dealClosure !== "All dates"].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
+                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), dealStage !== "All", dealPayment !== "All payments", dealLocation !== "All locations", Boolean(dealClosureFrom || dealClosureTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
                   </div>
                   <div className="bp-table-card bp-list-table-wrap">
                     <DataTable rows={visibleRows} mode="deal" onOpen={setOpenId} />
@@ -577,8 +574,8 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
         description={section === "Opportunities" ? "Filter opportunities by the fields shown in the list." : "Filter deals by stage, payment, location and closure date."}
         onClear={() => {
           setQuery("");
-          if (section === "Opportunities") { setOppStage("All stages"); setModel("All models"); setOppLocation("All locations"); setOppDateRange("All dates"); }
-          else { setDealStage("All"); setDealPayment("All payments"); setDealLocation("All locations"); setDealClosure("All dates"); }
+          if (section === "Opportunities") { setOppStage("All stages"); setModel("All models"); setOppLocation("All locations"); setOppDateFrom(""); setOppDateTo(""); }
+          else { setDealStage("All"); setDealPayment("All payments"); setDealLocation("All locations"); setDealClosureFrom(""); setDealClosureTo(""); }
         }}
         onApply={() => setListFiltersOpen(false)}
         resultCount={`${tableRows.length} matching ${section === "Opportunities" ? "opportunities" : "deals"}`}
@@ -588,12 +585,12 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
           <BoardSelect aria-label="Stage" selectedKey={oppStage} onSelectionChange={key => setOppStage(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All stages", ...stages].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
           <BoardSelect aria-label="Franchise model" selectedKey={model} onSelectionChange={key => setModel(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All models", ...franchiseModels].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
           <BoardSelect aria-label="Location" selectedKey={oppLocation} onSelectionChange={key => setOppLocation(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All locations", ...Array.from(new Set(brandOpps.map(item => item.city))).sort()].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
-          <BoardSelect aria-label="Date range" selectedKey={oppDateRange} onSelectionChange={key => setOppDateRange(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All dates", "Last 7 Days", "Last 30 Days", "This quarter"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
+          <div className="sm:col-span-2"><DateRangeFilter startDate={oppDateFrom} endDate={oppDateTo} onChange={(from, to) => { setOppDateFrom(from); setOppDateTo(to); }} /></div>
         </> : <>
           <BoardSelect aria-label="Filter deals by stage" selectedKey={dealStage} onSelectionChange={key => setDealStage(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All", "Lost", "Won", "Hot", "Token Collected"].map(item => <SelectItem key={item} id={item}>{item === "All" ? "All stages" : item}</SelectItem>)}</BoardSelect>
           <BoardSelect aria-label="Filter deals by payment status" selectedKey={dealPayment} onSelectionChange={key => setDealPayment(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All payments", "In Progress", "Partially Paid", "Not Started", "Paid", "Pending"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
           <BoardSelect aria-label="Filter deals by location" selectedKey={dealLocation} onSelectionChange={key => setDealLocation(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All locations", ...dealLocations].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
-          <BoardSelect aria-label="Filter deals by closure date" selectedKey={dealClosure} onSelectionChange={key => setDealClosure(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All dates", "This month", "Next 30 days", "Past 30 days"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
+          <div className="sm:col-span-2"><DateRangeFilter label="Closure date" startDate={dealClosureFrom} endDate={dealClosureTo} onChange={(from, to) => { setDealClosureFrom(from); setDealClosureTo(to); }} /></div>
         </>}
       </ListFilterDrawer>}
     </ReviewShell>
@@ -866,7 +863,8 @@ function Pager({ page, pages, total, onPage }: { page: number; pages: number; to
 function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, onOpen, onDownload }: { tab: "Invoices" | "Documents"; onTab: (tab: "Invoices" | "Documents") => void; brandName: string; invoices: Invoice[]; docs: BrandDocument[]; focusId?: string; onOpen: (id: string) => void; onDownload: (invoice: Invoice) => void }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All Status");
-  const [dateRange, setDateRange] = useState("All dates");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [preview, setPreview] = useState<Invoice | null>(null);
   const [documentPreview, setDocumentPreview] = useState<BrandDocument | null>(null);
@@ -877,15 +875,7 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
     const document = docs.find(item => item.id === focusId);
     if (document) { setDocumentPreview(document); setPreview(null); }
   }, [focusId, rows, docs]);
-  const today = new Date(`${reviewDate}T00:00:00`);
-  const inDateRange = (iso: string) => {
-    if (dateRange === "All dates") return true;
-    const date = new Date(`${iso}T00:00:00`);
-    const day = 24 * 60 * 60 * 1000;
-    if (dateRange === "This month") return date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth();
-    if (dateRange === "Last 30 days") return date <= today && date >= new Date(today.getTime() - 30 * day);
-    return date.getFullYear() === today.getFullYear();
-  };
+  const inDateRange = (iso: string) => isWithinDateRange(iso, dateFrom, dateTo);
   const invoiceRows = rows.filter(item => {
     const haystack = `${item.id} ${item.opportunityId}`.toLowerCase();
     return (status === "All Status" || item.status === status) && inDateRange(item.date) && haystack.includes(query.trim().toLowerCase());
@@ -900,12 +890,12 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
       <div className="bp-invoice-heading-row">
         <header className="bp-hello"><div><h2>Invoices &amp; Documents</h2><p>Invoices and approved files for {brandName} only.</p></div></header>
         <div className="bp-invoice-tabs" role="tablist" aria-label="Invoices and documents">
-          <button role="tab" aria-selected={tab === "Invoices"} className={tab === "Invoices" ? "is-active" : ""} onClick={() => { onTab("Invoices"); setStatus("All Status"); setQuery(""); setDateRange("All dates"); }}><RiFileTextLine />Invoices <span>({rows.length})</span></button>
-          <button role="tab" aria-selected={tab === "Documents"} className={tab === "Documents" ? "is-active" : ""} onClick={() => { onTab("Documents"); setStatus("All Status"); setQuery(""); setDateRange("All dates"); }}><RiFolderLine />Documents <span>({docs.length})</span></button>
+          <button role="tab" aria-selected={tab === "Invoices"} className={tab === "Invoices" ? "is-active" : ""} onClick={() => { onTab("Invoices"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFileTextLine />Invoices <span>({rows.length})</span></button>
+          <button role="tab" aria-selected={tab === "Documents"} className={tab === "Documents" ? "is-active" : ""} onClick={() => { onTab("Documents"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFolderLine />Documents <span>({docs.length})</span></button>
         </div>
       </div>
       <div className="bp-invoice-card">
-        <div className="bp-invoice-filters"><ListFilterButton isOpen={filtersOpen} activeCount={[Boolean(query.trim()), status !== "All Status", tab === "Invoices" && dateRange !== "All dates"].filter(Boolean).length} onPress={() => setFiltersOpen(true)} /></div>
+        <div className="bp-invoice-filters"><ListFilterButton isOpen={filtersOpen} activeCount={[Boolean(query.trim()), status !== "All Status", tab === "Invoices" && Boolean(dateFrom || dateTo)].filter(Boolean).length} onPress={() => setFiltersOpen(true)} /></div>
       {tab === "Invoices" ? (
         <div className="bp-table-card bp-invoice-table-wrap"><table className="bp-table bp-invoice-table is-invoices">
           <thead><tr>{["Invoice No", "Opportunity Ref", "Invoice Date", "Amount", "Status", "Action"].map(item => <th key={item}>{item}</th>)}</tr></thead>
@@ -957,9 +947,9 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
         <ModalBody><article className="bp-invoice-preview-sheet"><div className="bp-invoice-preview-brand"><span>iFranchise</span><span>DOCUMENT</span></div><div className="bp-invoice-preview-number"><strong>{documentPreview.name}</strong><span>{documentPreview.status}</span></div><div className="bp-invoice-preview-line"><span>Opportunity reference</span><strong>{documentPreview.opportunityId}</strong></div><div className="bp-invoice-preview-line"><span>Shared with</span><strong>{documentPreview.party}</strong></div></article></ModalBody>
         <ModalFooter><button type="button" className="bp-event-close" onClick={() => setDocumentPreview(null)}>Close</button><button type="button" className="bp-event-edit" onClick={() => { setDocumentPreview(null); onOpen(documentPreview.opportunityId); }}>View opportunity</button></ModalFooter>
       </Modal>}
-      <ListFilterDrawer isOpen={filtersOpen} onOpenChange={setFiltersOpen} description={`Filter ${tab.toLowerCase()} by the fields shown in the table.`} onClear={() => { setQuery(""); setStatus("All Status"); setDateRange("All dates"); }} onApply={() => setFiltersOpen(false)} resultCount={`${tab === "Invoices" ? invoiceRows.length : documentRows.length} matching ${tab.toLowerCase()}`}>
+      <ListFilterDrawer isOpen={filtersOpen} onOpenChange={setFiltersOpen} description={`Filter ${tab.toLowerCase()} by the fields shown in the table.`} onClear={() => { setQuery(""); setStatus("All Status"); setDateFrom(""); setDateTo(""); }} onApply={() => setFiltersOpen(false)} resultCount={`${tab === "Invoices" ? invoiceRows.length : documentRows.length} matching ${tab.toLowerCase()}`}>
         <Input label={`Search ${tab.toLowerCase()}`} aria-label={`Search ${tab.toLowerCase()}`} value={query} onChange={setQuery} className="sm:col-span-2" placeholder={tab === "Invoices" ? "Invoice or opportunity reference" : "Document, party or opportunity"} />
-        {tab === "Invoices" && <BoardSelect aria-label="Filter invoices by date" selectedKey={dateRange} onSelectionChange={key => setDateRange(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All dates", "This month", "Last 30 days", "This year"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>}
+        {tab === "Invoices" && <div className="sm:col-span-2"><DateRangeFilter startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} /></div>}
         <BoardSelect aria-label="Filter by status" selectedKey={status} onSelectionChange={key => setStatus(String(key))} className="w-full" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["All Status", ...(tab === "Invoices" ? ["Paid", "Partially Paid", "Pending"] : ["Approved", "Pending"])].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect>
       </ListFilterDrawer>
     </section>
@@ -1091,7 +1081,7 @@ function Reports({ range, onRange, opportunities: rows, meetings, invoices: bill
     <div className="bp-reports">
       <header className="bp-report-heading">
         <div><h2>Reports</h2><p>Performance and business insights for this brand.</p></div>
-        <div className="bp-report-actions"><BoardSelect aria-label="Report range" selectedKey={range} onSelectionChange={key => onRange(String(key))} className="bp-report-range-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["Last 7 Days", "Last 30 Days", "This quarter"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect><button className="bp-report-download" onClick={downloadReport}><RiDownloadLine />Download .xlsx</button></div>
+        <div className="bp-report-actions"><BoardSelect aria-label="Report range" selectedKey={range} onSelectionChange={key => onRange(String(key))} className="bp-report-range-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{["Last 7 Days", "Last 30 Days", "This quarter"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</BoardSelect><button className="bp-report-download" onClick={downloadReport}><RiDownloadLine />Export</button></div>
       </header>
       <nav className="bp-report-tabs" aria-label="Report sections">
         {["Overview", "Opportunities", "Meetings", "Deals", "Invoices"].map(item => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}

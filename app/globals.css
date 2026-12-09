@@ -299,6 +299,11 @@ button:disabled { cursor: not-allowed; }
 
 /* Screen viewer: compact persistent sidebar and a real isolated viewport. */
 .review-shell { display: grid; width: 100%; grid-template-columns: minmax(0, 236px) minmax(0, 1fr); height: 100dvh; min-height: 0; overflow: hidden; background: var(--color-background-full); }
+/* Keep nested module panels scrolling independently from the workspace. */
+.review-shell :where([class*="scroll"], [class~="overflow-y-auto"], [class~="overflow-auto"]) { overscroll-behavior: contain; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+@media (prefers-reduced-motion: reduce) {
+  .review-shell :where([class*="scroll"], [class~="overflow-y-auto"], [class~="overflow-auto"]) { scroll-behavior: auto; }
+}
 .review-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #e8e3ef; background: #fff; font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif; }
 .review-sidebar > :not(.review-navigation) { flex-shrink: 0; }
 .review-sidebar-top { display: flex; min-width: 0; height: 66px; min-height: 66px; flex: none; align-items: center; border-bottom: 1px solid var(--line); }

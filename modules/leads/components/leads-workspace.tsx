@@ -1036,7 +1036,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                 <span className="text-body-2-medium">{selectedIds.length} selected</span>
                 <Button size="small" variant="secondary" onClick={() => { setStatusChoice(""); setStatusIds(selectedIds); }}>Update status</Button>
                 <Button size="small" variant="secondary" onClick={() => { setAssignOwner(owners[0]); setAssignIds(selectedIds); }}>Assign</Button>
-                <Button size="small" variant="secondary" onClick={() => exportSelectedEnquiries(selectedIds)}>Export .xlsx</Button>
+                <Button size="small" variant="secondary" onClick={() => exportSelectedEnquiries(selectedIds)}>Export</Button>
                 {role.canDelete && <Button size="small" variant="secondary" onClick={() => setPendingDelete({ name: `${selectedIds.length} enquiries`, run: () => { setEnquiries(list => list.filter(item => !selectedIds.includes(item.id))); setActivities(list => list.filter(item => !selectedIds.includes(item.enquiryId))); setSelected(new Set()); } })}>Delete</Button>}
                 <Button size="small" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
               </div>
