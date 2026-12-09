@@ -183,7 +183,7 @@ function InstagramSourceLogo() {
 }
 
 function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initialEnquiries; opportunities: typeof initialOpportunities }) {
-  const [activeNode, setActiveNode] = useState<{ index: number; series: "leads" | "opportunities" } | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const points = Array.from({ length: 8 }, (_, index) => {
     const start = Math.floor(index * enquiries.length / 8);
     const end = Math.floor((index + 1) * enquiries.length / 8);
@@ -191,46 +191,45 @@ function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initia
     const opportunityCount = opportunities.filter(item => enquiries.slice(start, end).some(enquiry => enquiry.id === item.enquiryId)).length;
     return { label: `W${index + 1}`, leads: leadCount, opportunities: opportunityCount };
   });
-  const maxValue = Math.max(1, ...points.map(point => point.leads));
   const width = 720;
   const height = 210;
   const plotTop = 14;
   const plotBottom = height - 31;
   const plotHeight = plotBottom - plotTop;
-  const scaleMax = Math.max(maxValue, ...points.map(point => point.opportunities));
+  const scaleMax = Math.max(1, ...points.map(point => point.leads + point.opportunities));
   const x = (index: number) => 48 + index * ((width - 82) / points.length) + (width - 82) / points.length / 2;
-  const barWidth = 15;
-  const barGap = 5;
+  const barWidth = 24;
   const barHeight = (value: number) => Math.max(value > 0 ? 2 : 0, value / scaleMax * plotHeight);
-  const activePoint = activeNode ? points[activeNode.index] : null;
-  const tooltipX = activeNode ? Math.max(46, Math.min(width - 164, x(activeNode.index) - 72)) : 0;
-  const activeValue = activePoint && activeNode ? activePoint[activeNode.series] : 0;
-  const tooltipY = activeNode ? Math.max(4, plotBottom - barHeight(activeValue) - 54) : 0;
-  const showNode = (index: number, series: "leads" | "opportunities") => setActiveNode({ index, series });
+  const activePoint = activeIndex === null ? null : points[activeIndex];
+  const tooltipX = activeIndex === null ? 0 : Math.max(46, Math.min(width - 202, x(activeIndex) - 92));
+  const activeTotal = activePoint ? activePoint.leads + activePoint.opportunities : 0;
+  const tooltipY = activeIndex === null ? 0 : Math.max(4, plotBottom - barHeight(activeTotal) - 62);
   return <div className="mis-trend-chart">
     <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Lead and opportunity counts by week. Focus or hover over a bar to see its details.">
       {[0, 1, 2, 3].map(index => { const lineY = plotTop + index * (plotHeight / 3); return <g key={index}><line x1="42" x2={width - 22} y1={lineY} y2={lineY} className="mis-chart-gridline" /><text x="30" y={lineY + 4} textAnchor="end" className="mis-chart-axis-label">{Math.round(scaleMax * (1 - index / 3))}</text></g>; })}
       {points.map((point, index) => {
         const center = x(index);
-        const series = [{ key: "leads" as const, value: point.leads, className: "mis-chart-bar-leads", offset: -(barWidth + barGap / 2) }, { key: "opportunities" as const, value: point.opportunities, className: "mis-chart-bar-opportunities", offset: barGap / 2 }];
+        const leadsHeight = barHeight(point.leads);
+        const opportunitiesHeight = barHeight(point.opportunities);
+        const totalHeight = leadsHeight + opportunitiesHeight;
+        const barY = plotBottom - totalHeight;
+        const isActive = activeIndex === index;
+        const description = `${point.label}: ${point.leads} leads generated and ${point.opportunities} opportunities created.`;
         return <g key={point.label}>
-          {series.map(item => {
-            const barX = center + item.offset;
-            const currentHeight = barHeight(item.value);
-            const barY = plotBottom - currentHeight;
-            const isActive = activeNode?.index === index && activeNode.series === item.key;
-            const description = `${point.label}: ${item.key === "leads" ? "leads generated" : "opportunities created"}, ${item.value}. ${point.leads} leads and ${point.opportunities} opportunities total for this week.`;
-            return <g key={item.key} className={`mis-chart-bar-group ${isActive ? "is-active" : ""}`} role="img" tabIndex={0} aria-label={description} onPointerEnter={() => showNode(index, item.key)} onPointerLeave={() => setActiveNode(current => current?.index === index && current.series === item.key ? null : current)} onFocus={() => showNode(index, item.key)} onBlur={() => setActiveNode(current => current?.index === index && current.series === item.key ? null : current)} onClick={() => showNode(index, item.key)}>
-              <rect x={barX} y={barY} width={barWidth} height={Math.max(currentHeight, 2)} rx="4" className={item.className} />
-            </g>;
-          })}
+          <g className={`mis-chart-bar-group ${isActive ? "is-active" : ""}`} role="img" tabIndex={0} aria-label={description} onPointerEnter={() => setActiveIndex(index)} onPointerLeave={() => setActiveIndex(current => current === index ? null : current)} onFocus={() => setActiveIndex(index)} onBlur={() => setActiveIndex(current => current === index ? null : current)}>
+            {point.leads > 0 ? <rect x={center - barWidth / 2} y={plotBottom - leadsHeight} width={barWidth} height={leadsHeight} rx="4" className="mis-chart-bar-leads" /> : null}
+            {point.opportunities > 0 ? <rect x={center - barWidth / 2} y={barY} width={barWidth} height={opportunitiesHeight} rx="4" className="mis-chart-bar-opportunities" /> : null}
+            {point.leads > 0 && point.opportunities > 0 ? <rect x={center - barWidth / 2} y={plotBottom - leadsHeight - 3} width={barWidth} height="4" className="mis-chart-bar-opportunities-cap" /> : null}
+            <rect x={center - barWidth / 2 - 5} y={plotBottom - totalHeight} width={barWidth + 10} height={Math.max(totalHeight, 8)} fill="transparent" className="mis-chart-hit-area" />
+          </g>
           <text x={center} y={height - 7} textAnchor="middle" className="mis-chart-axis-label">{point.label}</text>
         </g>;
       })}
-      {activePoint && activeNode ? <g className="mis-chart-tooltip" aria-hidden="true" pointerEvents="none" transform={`translate(${tooltipX} ${tooltipY})`}>
-        <rect width="144" height="48" rx="8" />
-        <text x="10" y="16" className="mis-chart-tooltip-title">{activePoint.label}</text>
-        <text x="10" y="33">Leads {activePoint.leads} · Opportunities {activePoint.opportunities}</text>
+      {activePoint ? <g className="mis-chart-tooltip" aria-hidden="true" pointerEvents="none" transform={`translate(${tooltipX} ${tooltipY})`}>
+        <rect width="184" height="56" rx="8" />
+        <text x="10" y="17" className="mis-chart-tooltip-title">{activePoint.label} · {activeTotal} total</text>
+        <text x="10" y="34">Leads generated: {activePoint.leads}</text>
+        <text x="10" y="48">Opportunities: {activePoint.opportunities}</text>
       </g> : null}
     </svg>
     <div className="mis-trend-legend"><span><i />Leads generated</span><span><i />Opportunities created</span><strong>{opportunities.length} opportunities created</strong></div>
@@ -572,11 +571,13 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     <ModalFooter className="mis-export-footer"><span>{exportRows.length} records · {selectedExportColumns.length} columns</span><div><Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button><Button leadingIcon={SquareDownLeadingIcon} onClick={downloadReport} disabled={!selectedExportColumns.length}>{`Download ${exportFormat.toUpperCase()}`}</Button></div></ModalFooter>
   </Modal> : null;
   const clearFilters = () => { setSearch(""); setBrand("All brands"); setEmployee("All employees"); setTeam("All teams"); setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); setStage("All stages"); };
-  const reportFilterControl = <span className="mis-filter-button-wrap"><Button variant="secondary" iconOnly leadingIcon={RiFilter3Line} className="mis-filter-button" aria-label="Report filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)} />{activeFilterCount ? <span className="fin-report-filter-count" aria-label={`${activeFilterCount} active filters`}>{activeFilterCount}</span> : null}</span>;
+  const reportFilterControl = <span className="mis-filter-button-wrap"><Button variant="secondary" iconOnly leadingIcon={RiFilter3Line} className="mis-filter-button" aria-label="Report filters" title="Filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)} />{activeFilterCount ? <span className="fin-report-filter-count" aria-label={`${activeFilterCount} active filters`}>{activeFilterCount}</span> : null}</span>;
+  const reportOverviewControl = <Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-pressed={overviewOpen} aria-controls="mis-overview-metrics" onClick={toggleOverview} />;
+  const reportHeadingControls = <div className="mis-heading-actions">{reportOverviewControl}{reportFilterControl}{canExport ? <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={openExport}>Export</Button> : null}</div>;
   const filtersPanel = <Modal isOpen={filtersOpen} onOpenChange={setFiltersOpen} size="md" overlayClassName="mis-filter-overlay" className="mis-filter-drawer">
     <ModalHeader className="mis-filter-header" title="Filters" description="Choose a date range and narrow the report results." />
     <ModalBody className="mis-filter-body"><div className="mis-filter-fields">
-      {current === "Overview" ? <Input label="Search records" aria-label="Search report records" placeholder="Name, opportunity or source" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="fin-input" /> : null}
+      <Input label="Search records" aria-label="Search report records" placeholder="Name, opportunity or source" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="fin-input" />
       <section className="mis-filter-date-card" aria-label="Date range filter">
         <div className="mis-filter-date-heading"><div><strong>Date range</strong><span>{range === "All time" ? "All dates" : range === "Custom range" ? dateRangeLabel(from, to) : monthRangeLabel()}</span></div><div className="mis-filter-date-controls"><Select aria-label="Calendar year" selectedKey={String(calendarFocus.year)} className="mis-calendar-year" triggerClassName="mis-calendar-year-trigger" onSelectionChange={key => setCalendarFocus(parseDate(`${String(key)}-${String(calendarFocus.month).padStart(2, "0")}-01`))}>{calendarYears.map(year => <SelectItem key={year} id={year}>{year}</SelectItem>)}</Select><Button variant="ghost" size="small" onClick={() => { setRange("All time"); setFrom(""); setTo(""); setCalendarRange(null); }}>All dates</Button></div></div>
         <DateRangeCalendar aria-label="Choose report date range" visibleMonths={1} value={calendarRange} focusedValue={calendarFocus} onFocusChange={setCalendarFocus} onChange={value => { setCalendarRange(value); if (!value) return; setCalendarFocus(value.start); setRange("Custom range"); setFrom(value.start.toString()); setTo(value.end.toString()); }} />
@@ -598,6 +599,10 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       : current === "Brand performance"
         ? { summary: "Brand performance", records: "Opportunity records" }
         : null;
+  const reportViewTabs = pairedReportTabs ? <div className="mis-marketing-tabs mis-heading-view-tabs" role="tablist" aria-label={`${current} report view`}><button type="button" role="tab" aria-selected={pairedReportView === "summary"} className={pairedReportView === "summary" ? "is-active" : ""} onClick={() => { setPairedReportView("summary"); reportTableFade.reset(); }}>{pairedReportTabs.summary}</button><button type="button" role="tab" aria-selected={pairedReportView === "records"} className={pairedReportView === "records" ? "is-active" : ""} onClick={() => { setPairedReportView("records"); reportTableFade.reset(); }}>{pairedReportTabs.records}</button></div>
+    : current === "Marketing & campaigns" ? <div className="mis-marketing-tabs mis-heading-view-tabs" role="tablist" aria-label="Marketing report view"><button type="button" role="tab" aria-selected={marketingView === "Lead sources"} className={marketingView === "Lead sources" ? "is-active" : ""} onClick={() => { setMarketingView("Lead sources"); reportTableFade.reset(); }}>Lead sources</button><button type="button" role="tab" aria-selected={marketingView === "Leads"} className={marketingView === "Leads" ? "is-active" : ""} onClick={() => { setMarketingView("Leads"); reportTableFade.reset(); }}>Leads</button></div>
+      : null;
+  const selectedSourcePill = current === "Marketing & campaigns" && marketingView === "Leads" && selectedLeadSource ? <div className="mis-selected-source-pill"><span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={selectedLeadSource} /></span><span>Source: <strong>{selectedLeadSource === "Website" ? "iFranchise.in" : selectedLeadSource}</strong></span><button type="button" aria-label="Clear selected source" onClick={() => { setSelectedLeadSource(null); setReportPage(1); }}>×</button></div> : null;
   const showOpportunityRecords = (filter: "employee" | "brand", value: string) => {
     if (filter === "employee") setEmployee(value);
     else setBrand(value);
@@ -630,7 +635,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     })}
   </DataTable>;
   const overview = <>
-    <PageHeading title="MIS Dashboard" titleExtra={<Dropdown isOpen={definitionsOpen} onOpenChange={setDefinitionsOpen}><DropdownTrigger className="mis-title-info-trigger" aria-label="Report information" aria-expanded={definitionsOpen}><RiInformationLine aria-hidden="true" /></DropdownTrigger><DropdownPopover aria-label="Report information" placement="bottom start" offset={8} className="mis-definitions-popover"><strong>How dashboard figures are calculated</strong><p>Leads use non-job enquiries. Active opportunities exclude won and lost stages. Booked deal value uses won opportunities. Collections include verified payments only.</p></DropdownPopover></Dropdown>} description="A connected view of your business performance." actions={<div className="mis-heading-actions">{reportFilterControl}{canExport ? <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={openExport}>Export</Button> : null}<Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-pressed={overviewOpen} aria-controls="mis-overview-metrics" onClick={toggleOverview} /></div>} />
+    <PageHeading title="MIS Dashboard" titleExtra={<Dropdown isOpen={definitionsOpen} onOpenChange={setDefinitionsOpen}><DropdownTrigger className="mis-title-info-trigger" aria-label="Report information" aria-expanded={definitionsOpen}><RiInformationLine aria-hidden="true" /></DropdownTrigger><DropdownPopover aria-label="Report information" placement="bottom start" offset={8} className="mis-definitions-popover"><strong>How dashboard figures are calculated</strong><p>Leads use non-job enquiries. Active opportunities exclude won and lost stages. Booked deal value uses won opportunities. Collections include verified payments only.</p></DropdownPopover></Dropdown>} description="A connected view of your business performance." actions={reportHeadingControls} />
 
     <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{overviewMetrics.map(({ label, value, icon: Icon }) => <article className="mis-kpi-card" key={label}><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>)}</div>
     <div className="mis-overview-grid"><section className="mis-dashboard-card mis-trend-card"><header><div><h3>Lead &amp; opportunity generation</h3><p>New enquiries and opportunities over the selected period</p></div><span>{range === "Last month" ? "Last month" : range}</span></header><DashboardTrend enquiries={dashboardEnquiries} opportunities={dashboardOpportunities} /></section>
@@ -679,9 +684,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
     {allowedViews.length === 0 ? <section className="fin-panel p-6"><h2 className="text-headline-medium text-text-primary">No reports assigned</h2><p className="mt-2 text-body-regular text-text-secondary">Ask a CEO or Super Admin to grant report access for your designation or account.</p></section> : current === "Overview" ? overview : current === "Access management" && isAccessManager ? accessManagement : <>
-    <PageHeading title={current} description={`${current} · filtered report records.`} actions={<><Input aria-label="Search report records" placeholder="Search records…" leadingIcon={RiSearchLine} className="fin-report-search" value={search} onChange={setSearch} fieldClassName="fin-input" />{reportFilterControl}<Button variant="secondary" iconOnly leadingIcon={RiBarChartBoxLine} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-pressed={overviewOpen} aria-controls="mis-overview-metrics" onClick={toggleOverview} />{canExport ? <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={openExport}>Export</Button> : null}</>} />
-    {current === "Marketing & campaigns" ? <div className="mis-marketing-view-controls"><div className="mis-marketing-tabs" role="tablist" aria-label="Marketing report view"><button type="button" role="tab" aria-selected={marketingView === "Lead sources"} className={marketingView === "Lead sources" ? "is-active" : ""} onClick={() => { setMarketingView("Lead sources"); reportTableFade.reset(); }}>Lead sources</button><button type="button" role="tab" aria-selected={marketingView === "Leads"} className={marketingView === "Leads" ? "is-active" : ""} onClick={() => { setMarketingView("Leads"); reportTableFade.reset(); }}>Leads</button></div>{marketingView === "Leads" && selectedLeadSource ? <div className="mis-selected-source-pill"><span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={selectedLeadSource} /></span><span>Source: <strong>{selectedLeadSource === "Website" ? "iFranchise.in" : selectedLeadSource}</strong></span><button type="button" aria-label="Clear selected source" onClick={() => { setSelectedLeadSource(null); setReportPage(1); }}>×</button></div> : null}</div> : null}
-    {pairedReportTabs ? <div className="mis-marketing-view-controls"><div className="mis-marketing-tabs" role="tablist" aria-label={`${current} report view`}><button type="button" role="tab" aria-selected={pairedReportView === "summary"} className={pairedReportView === "summary" ? "is-active" : ""} onClick={() => { setPairedReportView("summary"); reportTableFade.reset(); }}>{pairedReportTabs.summary}</button><button type="button" role="tab" aria-selected={pairedReportView === "records"} className={pairedReportView === "records" ? "is-active" : ""} onClick={() => { setPairedReportView("records"); reportTableFade.reset(); }}>{pairedReportTabs.records}</button></div></div> : null}
+    <PageHeading title={current} description={`${current} · filtered report records.`} actions={<>{reportViewTabs}{selectedSourcePill}{reportHeadingControls}</>} />
     <div id="mis-overview-metrics" hidden={!overviewOpen}><MetricCards items={metricItems} /></div>
     {current === "Sales performance" && pairedReportView === "summary" ? <section className="fin-panel mis-summary-panel"><DataTable headers={["Employee", "Assigned opportunities", "Active", "Won", "Won deal value"]}>{teamRollup.filter(item => brand === "All brands" || initialOpportunities.some(opp => opp.owner === item.name && opp.brand === brand)).map(item => <tr key={item.name} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities assigned to ${item.name}`} onClick={() => showOpportunityRecords("employee", item.name)}><strong>{item.name}</strong></button></td><td>{item.leads}</td><td>{item.active}</td><td>{item.won}</td><td>{formatMoney(item.value)}</td></tr>)}</DataTable></section> : null}
     {current === "Lead assignment" && pairedReportView === "summary" ? <section className="fin-panel mis-summary-panel"><DataTable headers={["Owner", "Assigned", "Active", "Brands"]}>{employees.map(name => <tr key={name} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities assigned to ${name}`} onClick={() => showOpportunityRecords("employee", name)}><strong>{name}</strong></button></td><td>{initialOpportunities.filter(item => item.owner === name).length}</td><td>{initialOpportunities.filter(item => item.owner === name && !["won", "lost"].includes(item.stageId)).length}</td><td>{Array.from(new Set(initialOpportunities.filter(item => item.owner === name).map(item => item.brand))).join(", ")}</td></tr>)}</DataTable></section> : null}

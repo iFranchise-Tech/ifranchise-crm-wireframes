@@ -29,6 +29,10 @@ button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 3px solid #8961f3; outline-offset: 4px; }
 }
 [hidden] { display: none !important; }
+.list-filter-drawer-overlay { align-items: stretch !important; justify-content: flex-end !important; padding: 0 !important; }
+.list-filter-drawer-overlay > [aria-hidden="true"] { background: color-mix(in srgb, var(--color-text-primary) 24%, transparent) !important; backdrop-filter: blur(4px); }
+.list-filter-drawer-overlay > div:not([aria-hidden="true"]) { width: min(30rem, 100vw) !important; max-width: none !important; height: 100% !important; max-height: var(--visual-viewport-height) !important; margin-inline-start: auto; }
+.list-filter-drawer { width: min(30rem, 100vw) !important; height: 100% !important; max-height: var(--visual-viewport-height) !important; gap: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 0 !important; padding: 0 !important; background: var(--color-background-full) !important; box-shadow: -1rem 0 3rem color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; }
 .brand-wordmark, .brand-symbol { display: inline-flex; flex: none; align-items: center; }
 .brand-wordmark img { display: block; width: 162px; height: auto; aspect-ratio: 910 / 150; object-fit: contain; }
 .brand-symbol img { display: block; width: 56px; height: auto; aspect-ratio: 512 / 494; object-fit: contain; border-radius: 12px; }
@@ -295,6 +299,11 @@ button:disabled { cursor: not-allowed; }
 
 /* Screen viewer: compact persistent sidebar and a real isolated viewport. */
 .review-shell { display: grid; width: 100%; grid-template-columns: minmax(0, 236px) minmax(0, 1fr); height: 100dvh; min-height: 0; overflow: hidden; background: var(--color-background-full); }
+/* Keep nested module panels scrolling independently from the workspace. */
+.review-shell :where([class*="scroll"], [class~="overflow-y-auto"], [class~="overflow-auto"]) { overscroll-behavior: contain; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+@media (prefers-reduced-motion: reduce) {
+  .review-shell :where([class*="scroll"], [class~="overflow-y-auto"], [class~="overflow-auto"]) { scroll-behavior: auto; }
+}
 .review-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #e8e3ef; background: #fff; font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif; }
 .review-sidebar > :not(.review-navigation) { flex-shrink: 0; }
 .review-sidebar-top { display: flex; min-width: 0; height: 66px; min-height: 66px; flex: none; align-items: center; border-bottom: 1px solid var(--line); }
