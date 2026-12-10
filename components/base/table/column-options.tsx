@@ -13,7 +13,7 @@ export function ColumnOptions({ label, sort = null, frozen = false, canHide = tr
 }) {
   const [open, setOpen] = useState(false);
   return <Dropdown isOpen={open} onOpenChange={setOpen}>
-    <DropdownTrigger className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md text-start text-body-2-medium text-text-secondary hover:bg-background-secondary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-label={`${label} column options`} aria-expanded={open}>
+    <DropdownTrigger className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md text-start text-body-2-medium text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-label={`${label} column options`} aria-expanded={open}>
       <span className="min-w-0 truncate">{label}</span>{sort === "asc" ? <RiArrowUpSLine aria-label="Sorted ascending" /> : sort === "desc" ? <RiArrowDownSLine aria-label="Sorted descending" /> : null}
     </DropdownTrigger>
     <DropdownPopover aria-label={`${label} column options`} placement="bottom start" className="w-56">

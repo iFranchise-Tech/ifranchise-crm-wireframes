@@ -27,7 +27,7 @@ export function ListFilterButton({ isOpen, activeCount = 0, onPress, label = "Fi
   />;
 }
 
-export function ListFilterDrawer({ isOpen, onOpenChange, title = "Filters", description, onClear, onApply, children, resultCount, clearLabel = "Clear filters", applyLabel = "Show results" }: {
+export function ListFilterDrawer({ isOpen, onOpenChange, title = "Filters", description, onClear, onApply, children, resultCount, clearLabel = "Clear filters", applyLabel = "Show results", className, overlayClassName }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   title?: string;
@@ -38,8 +38,10 @@ export function ListFilterDrawer({ isOpen, onOpenChange, title = "Filters", desc
   resultCount?: string;
   clearLabel?: string;
   applyLabel?: string;
+  className?: string;
+  overlayClassName?: string;
 }) {
-  return <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md" overlayClassName="list-filter-drawer-overlay" className="list-filter-drawer" aria-label={title}>
+  return <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md" overlayClassName={cx("list-filter-drawer-overlay", overlayClassName)} className={cx("list-filter-drawer", className)} aria-label={title}>
     <ModalHeader title={title} description={description} className="border-b border-separator-border px-6 pb-4 pt-5" />
     <ModalBody className="px-6 py-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
