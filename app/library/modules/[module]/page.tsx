@@ -3,10 +3,8 @@ import { notFound } from "next/navigation";
 import { crmModules } from "@/modules/screen-library/config/modules";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { Icon } from "@/modules/auth/components/icon";
-import { SecurityWorkspace } from "@/modules/security/components/security-workspace";
+import { SecurityRoute } from "./security-route";
 import { ProductivityWorkspace } from "@/modules/productivity/components/productivity-workspace";
-import { FinanceWorkspace } from "@/modules/finance/components/finance-workspace";
-import { InvoiceWorkspace } from "@/modules/finance/components/invoice-workspace";
 import { ReportsWorkspace } from "@/modules/finance/components/reports-workspace";
 import { CallingWorkspace } from "@/modules/calling/components/calling-workspace";
 
@@ -19,10 +17,8 @@ export default async function ModuleScopePage({ params, searchParams }: { params
   const [{ module: id }, query] = await Promise.all([params, searchParams]);
   const module = crmModules.find(item => item.id === id);
   if (!module) notFound();
-  if (id === "security") return <SecurityWorkspace view={query.view ?? "Overview"} />;
+  if (id === "security") return <SecurityRoute view={query.view ?? "Overview"} />;
   if (id === "productivity") return <ProductivityWorkspace view={query.view ?? "Overview"} />;
-  if (id === "finance") return <FinanceWorkspace view={query.view ?? "Overview"} />;
-  if (id === "invoices") return <InvoiceWorkspace view={query.view ?? "Overview"} />;
   if (id === "reports") return <ReportsWorkspace view={query.view ?? "Overview"} />;
   if (id === "calling") return <CallingWorkspace view={query.view ?? "Call Activity"} />;
   const isOverview = query.view === "overview";

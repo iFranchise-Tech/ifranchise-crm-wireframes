@@ -8,14 +8,14 @@ import "./workspaces.css";
 
 export type ModuleView = { id: string; label: string };
 
-export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, sidebarFooter, className, headerTitleOnly = false, singleModuleSidebar = false }: {
-  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; sidebarFooter?: ReactNode; className?: string; headerTitleOnly?: boolean; singleModuleSidebar?: boolean;
+export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, sidebarFooter, className, headerTitleOnly = false }: {
+  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; sidebarFooter?: ReactNode; className?: string; headerTitleOnly?: boolean;
 }) {
   const base = `/library/modules/${moduleId}`;
   const navigation = <nav className="review-navigation fin-module-nav" aria-label={`${moduleName} navigation`}>
     {views.map(view => <Link key={view.id} className="review-overview-link" href={view.id === "Overview" ? base : `${base}?view=${encodeURIComponent(view.id)}`} aria-current={current === view.id ? "page" : undefined}>{view.label}</Link>)}
   </nav>;
-  return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} sidebarFooter={sidebarFooter} moduleDropdown={!singleModuleSidebar} singleModuleSidebar={singleModuleSidebar} controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
+  return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} sidebarFooter={sidebarFooter} moduleDropdown controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
     <div className="review-information fin-page-content">
       <div className="fin-content-limit">
         {children}
