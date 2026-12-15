@@ -362,8 +362,6 @@
 .mis-record-view .mis-summary-panel > .fin-table-scroll { height: 100%; max-height: none; }
 .mis-record-view .mis-record-table-scroll { position: relative; min-height: 0; flex: 1; }
 .mis-record-view .mis-record-table-scroll .fin-table-scroll { height: 100%; max-height: none; }
-.mis-person-cell { display: inline-flex; min-width: 0; align-items: center; gap: 10px; }
-.mis-person-cell > strong { overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .mis-workspace .fin-table { border-collapse: collapse; border-spacing: 0; }
 .mis-workspace .fin-table th, .mis-workspace .fin-table td { border-inline: 0 !important; box-shadow: none; }
 .mis-lead-generation-panel .fin-table th { border-inline: 0; border-block: 1px solid var(--color-separator-border); background: var(--color-background-secondary-default); box-shadow: none; }
@@ -421,12 +419,16 @@
 .mis-access-view .fin-content-limit { display: flex; height: 100%; min-height: 0; flex-direction: column; }
 .mis-access-management { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .mis-access-management > .fin-page-heading { flex: none; margin: 0 0 14px; }
-.mis-access-panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 18px; margin-top: 0; }
+.mis-access-panel { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; gap: 18px; margin-top: 0; overflow: hidden; }
 .mis-access-targets { flex: none; }
-.mis-access-report-section { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.mis-access-report-section { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .mis-access-report-scroll-wrap { position: relative; min-height: 0; flex: 1; }
-.mis-access-report-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mis-access-report-scroll { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .mis-access-report-scroll > div { min-height: 48px; }
+@media (max-width: 700px) {
+  .mis-access-report-grid { grid-template-columns: minmax(0, 1fr) 5rem 5rem; gap: 8px; padding-inline: 10px; }
+  .mis-access-report-grid > :first-child { min-width: 0; }
+}
 @media (max-height: 760px) {
   .mis-access-view .review-information { padding-block: 12px; }
   .mis-record-view .review-information { padding-block: 12px; }

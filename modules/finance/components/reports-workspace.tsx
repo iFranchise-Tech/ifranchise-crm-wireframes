@@ -8,7 +8,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { RiArrowDownSLine, RiArrowRightSLine, RiBarChartBoxLine, RiBriefcaseLine, RiBuildingLine, RiDownloadLine, RiFacebookFill, RiFilter3Line, RiInformationLine, RiMetaFill, RiPhoneLine, RiSearchLine, RiUserHeartLine, RiUserLine, RiUserSearchLine, RiWalkLine, RiWallet3Line, RiWhatsappFill } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
-import { Avatar } from "@/components/base/avatar/avatar";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { Input } from "@/components/base/input/input";
@@ -23,7 +22,7 @@ import { initialOpportunities, initialStages } from "@/modules/pipeline/data";
 import { initialUsers } from "@/modules/users-roles/data";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
 import { findReportAccessRule, readReportAccessRules, writeReportAccessRules, type ReportAccessRule } from "@/modules/users-roles/report-access";
-import { createAudit, createInitialFinanceState, formatMoney, invoiceBalance, paymentTotals, readFinanceState, writeFinanceState } from "../store";
+import { createAudit, createInitialFinanceState, invoiceBalance, paymentTotals, readFinanceState, writeFinanceState } from "../store";
 import type { FinancialState } from "../types";
 import { DataTable, ModuleFrame, PageHeading, StatusLabel } from "./shared";
 import { cx } from "@/utils/cx";
@@ -153,9 +152,17 @@ function reportDateLabel(value: string, includeTime = false) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: reportTimeZone, ...(includeTime ? { dateStyle: "medium", timeStyle: "short" } : { day: "numeric", month: "numeric", year: "numeric" }) }).format(date);
 }
 
-function formatDashboardMoney(amount: number) {
-  if (Math.abs(amount) >= 10_000_000) return `₹${(amount / 10_000_000).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")} Cr`;
-  if (Math.abs(amount) >= 100_000) return `₹${(amount / 100_000).toFixed(1).replace(/\.0$/, "")} L`;
+function formatReportMoney(amount: number) {
+  const absoluteAmount = Math.abs(amount);
+  const compact = (value: number) => value.toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+  if (absoluteAmount >= 10_000_000) {
+    const value = compact(absoluteAmount / 10_000_000);
+    return `${amount < 0 ? "−" : ""}₹${value} ${Number(value) === 1 ? "Crore" : "Crores"}`;
+  }
+  if (absoluteAmount >= 100_000) {
+    const value = compact(absoluteAmount / 100_000);
+    return `${amount < 0 ? "−" : ""}₹${value} ${Number(value) === 1 ? "Lakh" : "Lakhs"}`;
+  }
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
 }
 
@@ -433,8 +440,8 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const overviewMetrics = [
     { label: "Leads generated", value: String(dashboardEnquiries.length), note: `${dashboardEnquiries.filter(item => item.owner).length} assigned · ${dashboardEnquiries.filter(item => !item.owner).length} unassigned`, icon: RiUserLine },
     { label: "Active opportunities", value: String(dashboardActive.length), note: `${dashboardOpportunities.filter(item => item.stageId === "new").length} new · ${dashboardOpportunities.filter(item => item.stageId === "hot").length} hot opportunities`, icon: RiBriefcaseLine },
-    { label: "Total booked deal value", value: formatDashboardMoney(dashboardWon.reduce((sum, item) => sum + item.value, 0)), note: `${dashboardWon.length} won · ${dashboardWon.filter(item => (item.verifiedAmount ?? 0) > 0).length} with verified collection`, icon: RiBuildingLine },
-    { label: "Verified collections", value: formatDashboardMoney(dashboardCollections), note: `${formatDashboardMoney(dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0))} outstanding across opportunities`, icon: RiWallet3Line },
+    { label: "Total booked deal value", value: formatReportMoney(dashboardWon.reduce((sum, item) => sum + item.value, 0)), note: `${dashboardWon.length} won · ${dashboardWon.filter(item => (item.verifiedAmount ?? 0) > 0).length} with verified collection`, icon: RiBuildingLine },
+    { label: "Verified collections", value: formatReportMoney(dashboardCollections), note: `${formatReportMoney(dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0))} outstanding across opportunities`, icon: RiWallet3Line },
   ];
   const metricIcons = [RiUserSearchLine, RiUserLine, RiBriefcaseLine, RiBarChartBoxLine];
   const marketingSourceFor = (item: ReportRecord | (typeof initialEnquiries)[number]) => "source" in item ? item.source : item.originalSource;
@@ -452,12 +459,12 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     { label: "Active opportunities", value: String(selectedActiveOpportunities.length) },
     { label: "Won", value: String(selectedWonOpportunities.length) },
     { label: "Lost", value: String(selectedLostOpportunities.length) },
-    { label: "Pipeline value", value: formatMoney(selectedActiveOpportunities.reduce((sum, item) => sum + item.value, 0)) },
+    { label: "Pipeline value", value: formatReportMoney(selectedActiveOpportunities.reduce((sum, item) => sum + item.value, 0)) },
   ] : current === "Sales performance" ? [
     { label: "Employees with opportunity records", value: String(new Set(selectedRows.map(item => item.employee).filter(Boolean)).size) },
     { label: "Total assigned opportunities", value: String(selectedRows.length) },
-    { label: "Won deal value", value: formatMoney(selectedWonOpportunities.reduce((sum, item) => sum + item.value, 0)) },
-    { label: "Verified collections", value: formatMoney(selectedVerifiedCollections) },
+    { label: "Won deal value", value: formatReportMoney(selectedWonOpportunities.reduce((sum, item) => sum + item.value, 0)) },
+    { label: "Verified collections", value: formatReportMoney(selectedVerifiedCollections) },
   ] : current === "Meetings" ? [
     { label: "Meetings in report", value: String(selectedRows.length), note: selectedRows.length ? "Stored preview meeting records" : "No matching meeting records" },
     { label: "Completed", value: String(selectedRows.filter(item => /complete|conduct/i.test(item.status)).length) },
@@ -479,15 +486,15 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     { label: "Failed / delayed", value: "—" },
     { label: "Meta API", value: "Not configured", note: "No successful platform delivery is claimed" },
   ] : current === "Finance" ? [
-    { label: "Deal value", value: formatMoney(selectedOpportunities.reduce((sum, item) => sum + item.value, 0)) },
-    { label: "Submitted", value: formatMoney(selectedPayments.reduce((sum, item) => sum + item.amount, 0)) },
-    { label: "Verified collections", value: formatMoney(selectedVerifiedCollections), note: "Verified records only" },
-    { label: "Outstanding", value: formatMoney(selectedOutstanding) },
+    { label: "Deal value", value: formatReportMoney(selectedOpportunities.reduce((sum, item) => sum + item.value, 0)) },
+    { label: "Submitted", value: formatReportMoney(selectedPayments.reduce((sum, item) => sum + item.amount, 0)) },
+    { label: "Verified collections", value: formatReportMoney(selectedVerifiedCollections), note: "Verified records only" },
+    { label: "Outstanding", value: formatReportMoney(selectedOutstanding) },
   ] : current === "Brand performance" ? [
     { label: "Brands", value: String(new Set(selectedOpportunities.map(item => item.brand)).size) },
     { label: "Active opportunities", value: String(selectedActiveOpportunities.length) },
     { label: "Won opportunities", value: String(selectedWonOpportunities.length) },
-    { label: "Verified collections", value: formatMoney(selectedVerifiedCollections) },
+    { label: "Verified collections", value: formatReportMoney(selectedVerifiedCollections) },
   ] : current === "Lost opportunities" ? [
     { label: "Lost opportunities", value: String(selectedLostOpportunities.length) },
     { label: "Lost with a reason", value: String(selectedLostOpportunities.filter(item => item.lostReason).length) },
@@ -502,7 +509,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     { label: "Leads generated", value: String(dashboardEnquiries.length) },
     { label: "Active opportunities", value: String(selectedActiveOpportunities.length) },
     { label: "Won opportunities", value: String(selectedWonOpportunities.length) },
-    { label: "Verified payments", value: formatMoney(selectedVerifiedCollections) },
+    { label: "Verified payments", value: formatReportMoney(selectedVerifiedCollections) },
   ];
 
   function downloadBlob(filename: string, content: BlobPart, type: string) {
@@ -566,34 +573,34 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     const next = { ...finance, audit: [entry, ...finance.audit] }; setFinance(next); writeFinanceState(next); setNotice(`Filtered ${exportFormat.toUpperCase()} report downloaded. Export action recorded in the preview audit.`); setExportOpen(false);
   }
 
-  const headings = current === "Finance" ? ["Payment", "Customer / opportunity", "Brand", "Submitted by", "Mode", "Status", "Date", "Verified amount", "Reference"] : current === "Meetings" ? ["Meeting", "Title", "Brand", "Employee", "Category", "Status", "Scheduled", "Outcome"] : ["Record", "Customer / opportunity", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value"];
+  const headings = current === "Finance" ? ["Customer / opportunity", "Brand", "Submitted by", "Mode", "Status", "Date", "Verified amount", "Reference"] : current === "Meetings" ? ["Title", "Brand", "Employee", "Category", "Status", "Scheduled", "Outcome"] : ["Customer / opportunity", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value"];
   const activeFilterCount = [Boolean(search.trim()), brand !== "All brands", employee !== "All employees", team !== "All teams", range !== "All time", stage !== "All stages"].filter(Boolean).length;
   const dashboardExportFields = performanceTab === "Employees" ? ["Employee", "Team", "Leads", "Active", "Won", "Conversion", "Collections"] : performanceTab === "Teams" ? ["Team", "Employees", "Leads", "Active", "Won", "Collections"] : performanceTab === "Brands" ? ["Brand", "Leads", "Active", "Won", "Booked value", "Collections"] : ["Source", "Leads", "Opportunities", "Won", "Collections"];
   const dashboardExportRows = performanceTab === "Employees" ? employees.filter(name => team === "All teams" || employeeTeamMap.get(name) === team).map(name => {
     const rows = dashboardOpportunities.filter(item => item.owner === name);
     const won = rows.filter(item => item.stageId === "won").length;
     const collections = finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
-    return { Employee: name, Team: employeeTeamMap.get(name) ?? "Team not assigned", Leads: rows.length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won, Conversion: `${rows.length ? (won / rows.length * 100).toFixed(1) : "0.0"}%`, Collections: formatDashboardMoney(collections) };
+    return { Employee: name, Team: employeeTeamMap.get(name) ?? "Team not assigned", Leads: rows.length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won, Conversion: `${rows.length ? (won / rows.length * 100).toFixed(1) : "0.0"}%`, Collections: formatReportMoney(collections) };
   }) : performanceTab === "Teams" ? teams.filter(name => team === "All teams" || name === team).map(name => {
     const people = employees.filter(employeeName => employeeTeamMap.get(employeeName) === name);
     const rows = dashboardOpportunities.filter(item => people.includes(item.owner));
     const won = rows.filter(item => item.stageId === "won").length;
     const collections = finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
-    return { Team: name, Employees: people.length, Leads: rows.length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won, Collections: formatDashboardMoney(collections) };
+    return { Team: name, Employees: people.length, Leads: rows.length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won, Collections: formatReportMoney(collections) };
   }) : performanceTab === "Brands" ? brands.filter(name => brand === "All brands" || name === brand).map(name => {
     const rows = dashboardOpportunities.filter(item => item.brand === name);
     const won = rows.filter(item => item.stageId === "won");
     const collections = finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
-    return { Brand: name, Leads: dashboardEnquiries.filter(item => item.brand === name).length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won.length, "Booked value": formatDashboardMoney(won.reduce((sum, item) => sum + item.value, 0)), Collections: formatDashboardMoney(collections) };
+    return { Brand: name, Leads: dashboardEnquiries.filter(item => item.brand === name).length, Active: rows.filter(item => !["won", "lost"].includes(item.stageId)).length, Won: won.length, "Booked value": formatReportMoney(won.reduce((sum, item) => sum + item.value, 0)), Collections: formatReportMoney(collections) };
   }) : sourceRollup.map(source => {
     const leads = dashboardEnquiries.filter(item => item.originalSource === source.name);
     const rows = dashboardOpportunities.filter(item => item.source === source.name);
     const collections = finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
-    return { Source: source.name, Leads: leads.length, Opportunities: rows.length, Won: rows.filter(item => item.stageId === "won").length, Collections: formatDashboardMoney(collections) };
+    return { Source: source.name, Leads: leads.length, Opportunities: rows.length, Won: rows.filter(item => item.stageId === "won").length, Collections: formatReportMoney(collections) };
   });
-  const reportExportFields = current === "Meetings" ? ["Meeting", "Title", "Brand", "Employee", "Category", "Status", "Scheduled", "Outcome"] : current === "Finance" ? ["Payment", "Customer / opportunity", "Brand", "Submitted by", "Mode", "Status", "Date", "Verified amount", "Reference"] : ["Record", "Customer / opportunity", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value"];
+  const reportExportFields = current === "Meetings" ? ["Meeting", "Title", "Brand", "Employee", "Category", "Status", "Scheduled", "Outcome"] : current === "Finance" ? ["Payment", "Customer / opportunity", "Brand", "Submitted by", "Mode", "Status", "Date", "Verified amount", "Reference"] : ["Customer / opportunity", "Brand", "Employee", "Source", "Stage", "Status", "Date", "Value"];
   const exportColumns = (current === "Overview" ? dashboardExportFields : reportExportFields).map(label => ({ id: label, label }));
-  const exportRows: Record<string, string | number>[] = current === "Overview" ? dashboardExportRows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value]))) : selectedRows.map((item): Record<string, string | number> => current === "Meetings" ? ({ Meeting: item.id, Title: item.label, Brand: item.brand, Employee: item.employee, Category: item.source, Status: item.status, Scheduled: reportDateLabel(item.date, true), Outcome: item.notes ?? "" }) : current === "Finance" ? ({ Payment: item.id, "Customer / opportunity": item.label, Brand: item.brand, "Submitted by": item.employee, Mode: item.source, Status: item.status, Date: item.date, "Verified amount": formatMoney(item.value), Reference: item.notes ?? "" }) : ({ Record: item.id, "Customer / opportunity": item.label, Brand: item.brand, Employee: item.employee, Source: item.source, Stage: item.stage, Status: item.status, Date: reportDateLabel(item.date), Value: item.value ? formatMoney(item.value) : "—" }));
+  const exportRows: Record<string, string | number>[] = current === "Overview" ? dashboardExportRows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value]))) : selectedRows.map((item): Record<string, string | number> => current === "Meetings" ? ({ Meeting: item.id, Title: item.label, Brand: item.brand, Employee: item.employee, Category: item.source, Status: item.status, Scheduled: reportDateLabel(item.date, true), Outcome: item.notes ?? "" }) : current === "Finance" ? ({ Payment: item.id, "Customer / opportunity": item.label, Brand: item.brand, "Submitted by": item.employee, Mode: item.source, Status: item.status, Date: item.date, "Verified amount": formatReportMoney(item.value), Reference: item.notes ?? "" }) : ({ "Customer / opportunity": item.label, Brand: item.brand, Employee: item.employee, Source: item.source, Stage: item.stage, Status: item.status, Date: reportDateLabel(item.date), Value: item.value ? formatReportMoney(item.value) : "—" }));
   const selectedExportColumns = exportColumns.filter(column => exportedColumnIds.includes(column.id));
   const allExportColumnsSelected = Boolean(exportColumns.length && selectedExportColumns.length === exportColumns.length);
   function openExport() {
@@ -667,20 +674,20 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       const active = rows.filter(item => !["won", "lost"].includes(item.stageId)).length;
       const won = rows.filter(item => item.stageId === "won").length;
       const collections = finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
-      return <tr key={name}><td><strong>{name}</strong></td><td>{employeeTeamMap.get(name) ?? "Team not assigned"}</td><td>{rows.length}</td><td>{active}</td><td>{won}</td><td>{rows.length ? `${(won / rows.length * 100).toFixed(1)}%` : "0%"}</td><td>{formatDashboardMoney(collections)}</td></tr>;
+      return <tr key={name}><td><strong>{name}</strong></td><td>{employeeTeamMap.get(name) ?? "Team not assigned"}</td><td>{rows.length}</td><td>{active}</td><td>{won}</td><td>{rows.length ? `${(won / rows.length * 100).toFixed(1)}%` : "0%"}</td><td>{formatReportMoney(collections)}</td></tr>;
     }) : performanceTab === "Teams" ? teams.filter(name => team === "All teams" || name === team).map(name => {
       const people = employees.filter(employeeName => employeeTeamMap.get(employeeName) === name);
       const rows = dashboardOpportunities.filter(item => people.includes(item.owner));
       const won = rows.filter(item => item.stageId === "won");
-      return <tr key={name}><td><strong>{name}</strong></td><td>{people.length}</td><td>{rows.length}</td><td>{rows.filter(item => !["won", "lost"].includes(item.stageId)).length}</td><td>{won.length}</td><td>{formatDashboardMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
+      return <tr key={name}><td><strong>{name}</strong></td><td>{people.length}</td><td>{rows.length}</td><td>{rows.filter(item => !["won", "lost"].includes(item.stageId)).length}</td><td>{won.length}</td><td>{formatReportMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
     }) : performanceTab === "Brands" ? brands.filter(name => brand === "All brands" || name === brand).map(name => {
       const rows = dashboardOpportunities.filter(item => item.brand === name);
       const won = rows.filter(item => item.stageId === "won");
-      return <tr key={name}><td><strong>{name}</strong></td><td>{dashboardEnquiries.filter(item => item.brand === name).length}</td><td>{rows.filter(item => !["won", "lost"].includes(item.stageId)).length}</td><td>{won.length}</td><td>{formatDashboardMoney(won.reduce((sum, item) => sum + item.value, 0))}</td><td>{formatDashboardMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
+      return <tr key={name}><td><strong>{name}</strong></td><td>{dashboardEnquiries.filter(item => item.brand === name).length}</td><td>{rows.filter(item => !["won", "lost"].includes(item.stageId)).length}</td><td>{won.length}</td><td>{formatReportMoney(won.reduce((sum, item) => sum + item.value, 0))}</td><td>{formatReportMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
     }) : sourceRollup.map(source => {
       const leads = dashboardEnquiries.filter(item => item.originalSource === source.name);
       const rows = dashboardOpportunities.filter(item => item.source === source.name);
-      return <tr key={source.name}><td><strong>{source.name}</strong></td><td>{leads.length}</td><td>{rows.length}</td><td>{rows.filter(item => item.stageId === "won").length}</td><td>{formatDashboardMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
+      return <tr key={source.name}><td><strong>{source.name}</strong></td><td>{leads.length}</td><td>{rows.length}</td><td>{rows.filter(item => item.stageId === "won").length}</td><td>{formatReportMoney(finance.payments.filter(payment => payment.status === "Verified" && rows.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</td></tr>;
     })}
   </DataTable>;
   const overview = <>
@@ -709,9 +716,9 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
         </div>
       </section>
       <section className="mis-dashboard-card mis-insight-card mis-financial-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header>
-        <div className="mis-finance-chart" role="img" aria-label={`Financial position comparison. Largest value ${formatDashboardMoney(financialScale)}.`}>
+        <div className="mis-finance-chart" role="img" aria-label={`Financial position comparison. Largest value ${formatReportMoney(financialScale)}.`}>
           {financialMetrics.map((metric, index) => <div className="mis-finance-chart-row" key={metric.label}>
-            <div><span>{metric.label}</span><strong>{formatDashboardMoney(metric.value)}</strong></div>
+            <div><span>{metric.label}</span><strong>{formatReportMoney(metric.value)}</strong></div>
             <span className="mis-finance-track"><i className={`mis-finance-bar mis-finance-bar-${index + 1}`} style={{ width: `${metric.value > 0 ? Math.max(3, metric.value / financialScale * 100) : 0}%`, animationDelay: `${index * 90}ms` }} /></span>
           </div>)}
         </div>
@@ -739,10 +746,10 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       </div>
       <div className="mis-access-report-section flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-headline-medium text-text-primary">Report permissions</h2><p className="mt-1 text-body-2-regular text-text-secondary">Set viewing and export rights separately for each report.</p></div><span className="text-caption-1-regular text-text-tertiary">{accessReports.length} reports · {exportReports.length} exports selected</span></div>
-        <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-2 text-caption-1-semibold text-text-tertiary"><span>Report</span><Checkbox size="sm" aria-label="Select all reports to view" isSelected={accessReports.length === reportNames.length} onChange={checked => { setAccessReports(checked ? [...reportNames] : []); if (!checked) setExportReports([]); }}>Can view all</Checkbox><Checkbox size="sm" aria-label="Select all reports to export" isSelected={exportReports.length === reportNames.length} onChange={checked => { setAccessReports(checked ? [...reportNames] : accessReports); setExportReports(checked ? [...reportNames] : []); }}>Can export all</Checkbox></div>
+        <div className="mis-access-report-grid grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-2 text-caption-1-semibold text-text-tertiary"><span>Report</span><Checkbox size="sm" aria-label="Select all reports to view" isSelected={accessReports.length === reportNames.length} onChange={checked => { setAccessReports(checked ? [...reportNames] : []); if (!checked) setExportReports([]); }}>Can view all</Checkbox><Checkbox size="sm" aria-label="Select all reports to export" isSelected={exportReports.length === reportNames.length} onChange={checked => { setAccessReports(checked ? [...reportNames] : accessReports); setExportReports(checked ? [...reportNames] : []); }}>Can export all</Checkbox></div>
         <div className="mis-access-report-scroll-wrap">
           <div className="mis-access-report-scroll rounded-xl border border-separator-border" onScroll={accessReportFade.onScroll}>
-            {reportNames.map(name => <div key={name} className="grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-3 last:border-0">
+            {reportNames.map(name => <div key={name} className="mis-access-report-grid grid grid-cols-[minmax(0,1fr)_7rem_7rem] items-center gap-3 border-b border-separator-border px-3 py-3 last:border-0">
             <span className="text-body-medium text-text-primary">{name}</span>
             <Checkbox size="sm" aria-label={`Allow viewing ${name}`} isSelected={accessReports.includes(name)} onChange={checked => {
               setAccessReports(list => checked ? [...list, name] : list.filter(item => item !== name));
@@ -761,11 +768,10 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     {allowedViews.length === 0 ? <section className="fin-panel p-6"><h2 className="text-headline-medium text-text-primary">No reports assigned</h2><p className="mt-2 text-body-regular text-text-secondary">Ask a CEO or Super Admin to grant report access for your designation or account.</p></section> : current === "Overview" ? overview : current === "Access management" && isAccessManager ? accessManagement : <>
     <PageHeading title={current} actions={<>{reportViewTabs}{selectedSourcePill}{reportHeadingControls}</>} />
     <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{metricItems.map(({ label, value }, index) => { const Icon = metricIcons[index % metricIcons.length]; return <article className="mis-kpi-card" key={label}><svg className="mis-kpi-flow" viewBox="0 0 360 80" preserveAspectRatio="none" aria-hidden="true"><path className="mis-kpi-flow-back" d="M-8 48 C38 22 66 60 112 44 S190 26 236 45 S312 59 368 30 V88 H-8Z" /><path className="mis-kpi-flow-front" d="M-8 59 C40 42 74 67 124 54 S200 40 250 55 S322 65 368 48 V88 H-8Z" /></svg><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>; })}</div>
-    {current === "Sales performance" && pairedReportView === "summary" ? <section className="fin-panel mis-summary-panel"><DataTable headers={["Employee", "Assigned opportunities", "Active", "Won", "Won deal value"]}>{teamRollup.filter(item => brand === "All brands" || initialOpportunities.some(opp => opp.owner === item.name && opp.brand === brand)).map(item => <tr key={item.name} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities assigned to ${item.name}`} onClick={() => showOpportunityRecords("employee", item.name)}><strong>{item.name}</strong></button></td><td>{item.leads}</td><td>{item.active}</td><td>{item.won}</td><td>{formatMoney(item.value)}</td></tr>)}</DataTable></section> : null}
     {current === "Lead assignment" && pairedReportView === "summary" ? <section className="fin-panel mis-summary-panel"><DataTable headers={["Owner", "Assigned", "Active", "Brands"]}>{employees.map(name => <tr key={name} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities assigned to ${name}`} onClick={() => showOpportunityRecords("employee", name)}><strong>{name}</strong></button></td><td>{initialOpportunities.filter(item => item.owner === name).length}</td><td>{initialOpportunities.filter(item => item.owner === name && !["won", "lost"].includes(item.stageId)).length}</td><td>{Array.from(new Set(initialOpportunities.filter(item => item.owner === name).map(item => item.brand))).join(", ")}</td></tr>)}</DataTable></section> : null}
-    {(current === "Brand performance" && pairedReportView === "summary") || (current === "Marketing & campaigns" && marketingView === "Lead sources") ? <section className={`fin-panel mis-summary-panel ${current === "Marketing & campaigns" ? "mis-marketing-switch-panel" : ""}`}><div className="mis-source-table-scroll"><DataTable onTableScroll={reportTableFade.onScroll} headers={current === "Brand performance" ? ["Brand", "Opportunities", "Hot", "Won", "Deal value", "Verified collections"] : ["Original source", "Enquiries", "Linked opportunities", "Won", "Verified collections"]}>{(current === "Brand performance" ? brands.map(name => ({ key: name, count: initialOpportunities.filter(item => item.brand === name).length, won: initialOpportunities.filter(item => item.brand === name && item.stageId === "won").length, hot: initialOpportunities.filter(item => item.brand === name && item.stageId === "hot").length, val: initialOpportunities.filter(item => item.brand === name).reduce((sum, item) => sum + item.value, 0), coll: finance.payments.filter(payment => payment.status === "Verified" && initialOpportunities.find(opp => opp.id === payment.opportunityId)?.brand === name).reduce((sum, item) => sum + item.amount, 0) })) : Array.from(new Set(initialEnquiries.map(item => item.originalSource))).map(name => ({ key: name, count: initialEnquiries.filter(item => item.originalSource === name).length, opps: initialOpportunities.filter(item => item.source === name).length, won: initialOpportunities.filter(item => item.source === name && item.stageId === "won").length, coll: finance.payments.filter(payment => payment.status === "Verified" && initialOpportunities.find(opp => opp.id === payment.opportunityId)?.source === name).reduce((sum, item) => sum + item.amount, 0) }))).map(row => current === "Brand performance" ? <tr key={row.key} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities for ${row.key}`} onClick={() => showOpportunityRecords("brand", row.key)}><strong>{row.key}</strong></button></td><td>{row.count}</td><td>{"hot" in row ? row.hot : 0}</td><td>{row.won}</td><td>{formatMoney("val" in row ? row.val : 0)}</td><td>{formatMoney("coll" in row ? row.coll : 0)}</td></tr> : <tr key={row.key} className="mis-source-clickable"><td><button type="button" className="mis-source-link" aria-label={`View leads from ${row.key === "Website" ? "iFranchise.in" : row.key}`} onClick={() => { setMarketingView("Leads"); setSelectedLeadSource(row.key); setSearch(""); setReportPage(1); reportTableFade.reset(); }}><span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={row.key} /></span><strong>{row.key === "Website" ? "iFranchise.in" : row.key}</strong></button></td><td>{row.count}</td><td>{"opps" in row ? row.opps : 0}</td><td>{row.won}</td><td>{formatMoney("coll" in row ? row.coll : 0)}</td></tr>)}</DataTable><ScrollFade progress={reportTableFade.progress} /></div></section> : null}
+    {(current === "Brand performance" && pairedReportView === "summary") || (current === "Marketing & campaigns" && marketingView === "Lead sources") ? <section className={`fin-panel mis-summary-panel ${current === "Marketing & campaigns" ? "mis-marketing-switch-panel" : ""}`}><div className="mis-source-table-scroll"><DataTable onTableScroll={reportTableFade.onScroll} headers={current === "Brand performance" ? ["Brand", "Opportunities", "Hot", "Won", "Deal value", "Verified collections"] : ["Original source", "Enquiries", "Linked opportunities", "Won", "Verified collections"]}>{(current === "Brand performance" ? brands.map(name => ({ key: name, count: initialOpportunities.filter(item => item.brand === name).length, won: initialOpportunities.filter(item => item.brand === name && item.stageId === "won").length, hot: initialOpportunities.filter(item => item.brand === name && item.stageId === "hot").length, val: initialOpportunities.filter(item => item.brand === name).reduce((sum, item) => sum + item.value, 0), coll: finance.payments.filter(payment => payment.status === "Verified" && initialOpportunities.find(opp => opp.id === payment.opportunityId)?.brand === name).reduce((sum, item) => sum + item.amount, 0) })) : Array.from(new Set(initialEnquiries.map(item => item.originalSource))).map(name => ({ key: name, count: initialEnquiries.filter(item => item.originalSource === name).length, opps: initialOpportunities.filter(item => item.source === name).length, won: initialOpportunities.filter(item => item.source === name && item.stageId === "won").length, coll: finance.payments.filter(payment => payment.status === "Verified" && initialOpportunities.find(opp => opp.id === payment.opportunityId)?.source === name).reduce((sum, item) => sum + item.amount, 0) }))).map(row => current === "Brand performance" ? <tr key={row.key} className="mis-report-row-clickable"><td><button type="button" className="mis-summary-row-link" aria-label={`View opportunities for ${row.key}`} onClick={() => showOpportunityRecords("brand", row.key)}><strong>{row.key}</strong></button></td><td>{row.count}</td><td>{"hot" in row ? row.hot : 0}</td><td>{row.won}</td><td>{formatReportMoney("val" in row ? row.val : 0)}</td><td>{formatReportMoney("coll" in row ? row.coll : 0)}</td></tr> : <tr key={row.key} className="mis-source-clickable"><td><button type="button" className="mis-source-link" aria-label={`View leads from ${row.key === "Website" ? "iFranchise.in" : row.key}`} onClick={() => { setMarketingView("Leads"); setSelectedLeadSource(row.key); setSearch(""); setReportPage(1); reportTableFade.reset(); }}><span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={row.key} /></span><strong>{row.key === "Website" ? "iFranchise.in" : row.key}</strong></button></td><td>{row.count}</td><td>{"opps" in row ? row.opps : 0}</td><td>{row.won}</td><td>{formatReportMoney("coll" in row ? row.coll : 0)}</td></tr>)}</DataTable><ScrollFade progress={reportTableFade.progress} /></div></section> : null}
     {(current === "Marketing & campaigns" ? marketingView === "Leads" : !pairedReportTabs || pairedReportView === "records") ? <section className={`fin-panel mis-record-panel${current === "Lead generation" ? " mis-lead-generation-panel" : ""}`}>
-      <div className="mis-record-table-scroll"><DataTable onTableScroll={reportTableFade.onScroll} headers={headings} empty={!selectedRows.length}>{pageRows.map(item => <tr key={item.id} className="mis-record-clickable"><td><Link className="mis-record-row-link" href={reportRecordHref(item)} aria-label={`Open ${item.target.kind} details for ${item.label}`}>{item.id}</Link></td>{current === "Meetings" ? <><td>{item.label}</td><td>{item.brand}</td><td>{item.employee}</td><td>{item.source}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{reportDateLabel(item.date, true)}</td><td>{item.notes || "—"}</td></> : current === "Finance" ? <><td>{item.label}<small>{item.id}</small></td><td>{item.brand}</td><td>{item.employee}</td><td>{item.source}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{item.date}</td><td>{formatMoney(item.value)}</td><td>{item.notes}</td></> : <><td>{current === "Lead generation" ? <span className="mis-person-cell"><Avatar size="sm" personName={item.label} alt="" /><strong>{item.label}</strong></span> : item.label}</td><td>{item.brand}</td><td>{current === "Lead generation" ? <span className="mis-person-cell"><Avatar size="sm" personName={item.employee} alt="" /><strong>{item.employee}</strong></span> : item.employee}</td><td>{item.source}</td><td>{item.stage}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{reportDateLabel(item.date)}</td><td>{item.value ? formatMoney(item.value) : "—"}</td></>}</tr>)}</DataTable><ScrollFade progress={reportTableFade.progress} /></div>
+      <div className="mis-record-table-scroll"><DataTable onTableScroll={reportTableFade.onScroll} headers={headings} empty={!selectedRows.length}>{pageRows.map(item => <tr key={item.id} className="mis-record-clickable">{current === "Meetings" ? <><td><Link className="mis-record-row-link" href={reportRecordHref(item)} aria-label={`Open ${item.target.kind} ${item.id} for ${item.label}`}>{item.label}</Link></td><td>{item.brand}</td><td>{item.employee}</td><td>{item.source}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{reportDateLabel(item.date, true)}</td><td>{item.notes || "—"}</td></> : current === "Finance" ? <><td><Link className="mis-record-row-link" href={reportRecordHref(item)} aria-label={`Open ${item.target.kind} ${item.id} for ${item.label}`}>{item.label}</Link></td><td>{item.brand}</td><td>{item.employee}</td><td>{item.source}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{item.date}</td><td>{formatReportMoney(item.value)}</td><td>{item.notes}</td></> : <><td><Link className="mis-record-row-link" href={reportRecordHref(item)} aria-label={`Open ${item.target.kind} ${item.id} for ${item.label}`}><strong>{item.label}</strong></Link></td><td>{item.brand}</td><td>{item.employee}</td><td>{item.source}</td><td>{item.stage}</td><td><StatusLabel>{item.status}</StatusLabel></td><td>{reportDateLabel(item.date)}</td><td>{item.value ? formatReportMoney(item.value) : "—"}</td></>}</tr>)}</DataTable><ScrollFade progress={reportTableFade.progress} /></div>
       <nav className="mis-record-pagination" aria-label={`${current} pagination`}>
         <span>Showing {selectedRows.length ? pageStart + 1 : 0}–{Math.min(pageStart + pageSize, selectedRows.length)} of {selectedRows.length}</span>
         <div>
