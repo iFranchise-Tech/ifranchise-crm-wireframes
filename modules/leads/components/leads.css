@@ -201,6 +201,11 @@ body:has(.ld-shell) {
 .ld-dialog .bui-table th.ld-status-heading {
   text-align: center !important;
 }
+.ld-board .bui-table th.ld-status-heading > button,
+.ld-dialog .bui-table th.ld-status-heading > button {
+  justify-content: center;
+  text-align: center;
+}
 
 .ld-board .bui-table td.ld-status-cell {
   vertical-align: middle;
