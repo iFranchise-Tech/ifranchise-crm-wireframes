@@ -365,12 +365,12 @@
 .mis-person-cell { display: inline-flex; min-width: 0; align-items: center; gap: 10px; }
 .mis-person-cell > strong { overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .mis-lead-generation-panel .fin-table { border-collapse: separate; border-spacing: 0 5px; }
-.mis-lead-generation-panel .fin-table th { border: 0; background: transparent; }
+.mis-lead-generation-panel .fin-table th { border: 0; background: var(--color-background-primary-default); box-shadow: 0 1px 0 var(--color-separator-border); }
 .mis-lead-generation-panel .fin-table td { border: 0; background: var(--color-background-secondary-default); }
 .mis-lead-generation-panel .fin-table tbody tr:last-child td { border: 0; }
 .mis-lead-generation-panel .fin-table tbody tr td:first-child { border-start-start-radius: 12px; border-end-start-radius: 12px; }
 .mis-lead-generation-panel .fin-table tbody tr td:last-child { border-start-end-radius: 12px; border-end-end-radius: 12px; }
-.mis-lead-generation-panel .fin-table tbody tr:hover td { background: var(--color-background-secondary-hover); }
+.mis-lead-generation-panel .fin-table tbody tr:hover td { background: var(--color-background-secondary-default); }
 .mis-record-view .mis-marketing-switch-panel { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; margin-top: 14px; }
 .mis-record-view .mis-marketing-switch-panel > .fin-table-scroll { min-height: 0; flex: 1; }
 .mis-record-view .mis-marketing-switch-panel .fin-table-scroll { max-height: none; }
