@@ -1258,7 +1258,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId, leadUid }: { vie
         )}
 
         {editing && (
-          <Modal className="ld-dialog ld-right-drawer-panel ld-enquiry-edit-drawer" overlayClassName="ld-right-drawer-overlay" isOpen onOpenChange={next => { if (!next) setEditing(null); }} size="md">
+          <Modal className="ld-dialog ld-right-drawer-panel" overlayClassName="ld-right-drawer-overlay" isOpen onOpenChange={next => { if (!next) setEditing(null); }} size="md">
             <ModalHeader title="Edit enquiry" description={`${editing.category} · ${editing.id}`} />
             <ModalBody>
               <form id="edit-form" className="grid grid-cols-2 gap-3" onSubmit={event => {
