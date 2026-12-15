@@ -139,7 +139,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                       <strong>{firstName(row.owner)}</strong>
                     </span>
                   </td>
-                  <td className="ld-status-cell"><Chip variant="caption" color={statusColor[row.status]} className={cx("ld-pill rounded-full px-2", row.status === "New" || row.status === "In Progress" ? "ld-pill-status-active" : row.status === "Qualified" ? "ld-pill-status-qualified" : "ld-pill-status-converted")}>{row.status}</Chip></td>
+                  <td className="ld-status-cell"><Chip variant="caption" color={statusColor[row.status]} className={cx("ld-pill rounded-full px-2", row.status === "New" ? "ld-pill-status-new" : row.status === "In Progress" ? "ld-pill-status-progress" : row.status === "Qualified" ? "ld-pill-status-qualified" : "ld-pill-status-converted")}>{row.status}</Chip></td>
                   <td className="ld-source-when"><strong>{row.when}</strong><em>{row.note}</em></td>
                 </tr>
               ))}

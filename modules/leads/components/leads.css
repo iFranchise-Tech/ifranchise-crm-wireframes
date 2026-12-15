@@ -228,17 +228,22 @@ body:has(.ld-shell) {
   white-space: nowrap;
 }
 
-.ld-pill-status-active {
-  background-color: var(--color-status-lead-active-background) !important;
-  color: var(--color-text-white) !important;
+.ld-pill-status-new {
+  background-color: var(--color-status-lime-background) !important;
+  color: var(--color-status-lime-text) !important;
+}
+.ld-pill-status-progress {
+  background-color: var(--color-status-yellow-background) !important;
+  color: var(--color-status-yellow-text) !important;
 }
 .ld-pill-status-qualified {
-  background-color: var(--color-background-primary-default) !important;
-  color: var(--color-accent-700) !important;
+  background-color: var(--color-accent-700) !important;
+  color: var(--color-text-white) !important;
 }
 .ld-pill-status-converted {
-  background-color: var(--color-background-secondary-default) !important;
-  color: var(--color-text-secondary) !important;
+  border: 1px solid var(--color-separator-border);
+  background-color: var(--color-background-primary-default) !important;
+  color: var(--color-accent-700) !important;
 }
 
 .ld-date-trigger {
