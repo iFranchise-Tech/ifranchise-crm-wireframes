@@ -234,8 +234,8 @@ body:has(.ld-shell) {
 }
 
 .ld-pill-status-new {
-  background-color: var(--color-status-lime-background) !important;
-  color: var(--color-status-lime-text) !important;
+  background-color: var(--color-status-lead-new-background) !important;
+  color: var(--color-status-lead-new-text) !important;
 }
 .ld-pill-status-progress {
   background-color: color-mix(in srgb, var(--color-status-yellow-background) 38%, var(--color-background-primary-default)) !important;

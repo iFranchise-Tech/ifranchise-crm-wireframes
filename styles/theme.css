@@ -355,6 +355,8 @@
   --color-status-blue-text:         var(--color-blue-800);
   --color-status-purple-background: var(--color-purple-100);
   --color-status-purple-text:       var(--color-purple-600);
+  --color-status-lead-new-background: var(--color-green-100);
+  --color-status-lead-new-text:       var(--color-green-800);
   --color-status-dot-green-halo:    var(--color-green-100);
   --color-status-dot-yellow-halo:   var(--color-yellow-200);
   --color-status-dot-indigo-halo:   var(--color-indigo-100);
@@ -593,6 +595,8 @@
   --color-status-blue-text:         var(--color-blue-300);
   --color-status-purple-background: color-mix(in srgb, var(--color-purple-900) 50%, transparent);
   --color-status-purple-text:       var(--color-purple-300);
+  --color-status-lead-new-background: color-mix(in srgb, var(--color-green-950) 60%, transparent);
+  --color-status-lead-new-text:       var(--color-green-400);
   --color-status-dot-green-halo:    color-mix(in srgb, var(--color-green-800) 40%, transparent);
   --color-status-dot-yellow-halo:   color-mix(in srgb, var(--color-yellow-800) 40%, transparent);
   --color-status-dot-indigo-halo:   color-mix(in srgb, var(--color-indigo-800) 40%, transparent);
