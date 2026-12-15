@@ -573,10 +573,12 @@
 .mis-source-column-bar-2 { opacity: .9; }
 .mis-source-column-bar-3 { opacity: .78; }
 .mis-source-column-bar-4 { opacity: .64; }
-.mis-source-column .mis-source-brand-logo { width: 26px; height: 26px; border-radius: 8px; }
-.mis-source-column .mis-source-brand-logo > svg { width: 18px; height: 18px; }
-.mis-source-column .mis-source-brand-logo img { width: 26px; height: 26px; }
-.mis-source-column .mis-source-brand-logo .source-website-mark { width: 19px; height: 19px; }
+.mis-source-column .mis-source-brand-logo { width: 30px; height: 30px; border: 1px solid var(--color-separator-border); border-radius: 9px; background: var(--color-background-secondary-default); }
+.mis-source-column .mis-source-brand-logo:has(.source-website-mark) { border-radius: 9px; background: var(--color-background-secondary-default); }
+.mis-source-column .mis-source-brand-logo:has(img[src*="google-mark"]) { background: var(--color-background-secondary-default); }
+.mis-source-column .mis-source-brand-logo:has(.source-instagram-mark) { background: var(--color-background-secondary-default); }
+.mis-source-column .mis-source-brand-logo > svg { width: 19px; height: 19px; }
+.mis-source-column .mis-source-brand-logo img, .mis-source-column .mis-source-brand-logo .source-website-mark, .mis-source-column .mis-source-brand-logo .source-instagram-mark { width: 20px; height: 20px; object-fit: contain; }
 .mis-source-note { margin: 0 20px 18px; padding: 12px 14px; border-radius: 10px; background: var(--color-background-secondary-default); color: var(--color-text-secondary); font-size: 11px; line-height: 1.6; }
 .mis-source-note strong { color: var(--color-text-primary); }
 .mis-source-empty { display: grid; flex: 1; align-content: center; justify-items: center; gap: 7px; padding: 20px; color: var(--color-text-secondary); text-align: center; }
@@ -606,7 +608,7 @@
 .mis-performance-card .fin-table th { padding: 13px 18px; font-size: 11px; }
 .mis-performance-card .fin-table td { padding: 15px 18px; color: var(--color-text-secondary); font-size: 12px; }
 .mis-performance-card .fin-table td strong { color: var(--color-text-primary); }
-.mis-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, .8fr); gap: 16px; margin-bottom: 20px; }
+.mis-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .95fr); gap: 16px; margin-bottom: 20px; }
 .mis-insight-card { position: relative; background: var(--color-background-primary-default); }
 .mis-meeting-visual { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: 20px; padding: 0 20px; }
 .mis-meeting-ring-wrap { display: grid; justify-items: center; gap: 4px; }
