@@ -6,7 +6,9 @@ import { opportunityLead } from "@/modules/pipeline/records";
 import { initialStages } from "@/modules/pipeline/data";
 import { initialOpportunities } from "@/modules/pipeline/data";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
-import { audit, collectReminders, defaultSettings, meetingProfiles } from "./records";
+import { applyCalendarMeetingChanges, audit, collectReminders, defaultSettings, meetingProfiles } from "./records";
+import { pullGoogleCalendarChanges } from "./integrations/client-sync";
+import type { CalendarSyncCursorDTO } from "./integrations/types";
 import type { CustomerRecord, FollowUp, Meeting, MeetingsState } from "./types";
 
 const key = "ifranchise:meetings-followups:v1";
@@ -14,13 +16,18 @@ const empty: MeetingsState = { records: [], followUps: [], meetings: [], notific
 let current = empty;
 let initialized = false;
 const listeners = new Set<() => void>();
+let calendarSyncSubscribers = 0;
+let calendarSyncTimer: number | null = null;
+let calendarSyncCursor: CalendarSyncCursorDTO = null;
+let calendarSyncInFlight = false;
 const publish = () => listeners.forEach(listener => listener());
 function readStored(): MeetingsState | null {
   const raw = window.localStorage.getItem(key);
   if (!raw) return null;
   const state = JSON.parse(raw) as MeetingsState;
   if (!Array.isArray(state.records) || !Array.isArray(state.followUps) || !Array.isArray(state.meetings) || !Array.isArray(state.notifications) || !state.settings) throw new Error("Saved meeting data could not be read. It has not been overwritten.");
-  return state;
+  // Additive local-store migration keeps records saved before the integration scaffold readable.
+  return { ...state, meetings: state.meetings.map(meeting => ({ ...meeting, meetingLink: meeting.meetingLink ?? (meeting as Meeting & { meetLink?: string }).meetLink ?? null, externalEventId: meeting.externalEventId ?? null, externalConferenceId: meeting.externalConferenceId ?? null, conferenceProvider: meeting.conferenceProvider ?? "none", syncState: meeting.syncState ?? "not_applicable", lastSyncedAt: meeting.lastSyncedAt ?? null, addGoogleMeetConference: meeting.addGoogleMeetConference ?? Boolean(meeting.meetingLink ?? (meeting as Meeting & { meetLink?: string }).meetLink) })) };
 }
 function directory(previous: CustomerRecord[] = []) {
   let hasSavedPipeline = false;
@@ -44,7 +51,7 @@ function seed(records: CustomerRecord[], now: number): MeetingsState {
     history: [audit("Follow-up created", "Review sample · Next customer action recorded.", record.owner, now - 2880 * 60_000), ...(index === 6 ? [audit("Follow-up completed", "Customer received the proposal and agreed to a brand discussion.", record.owner, now - 60_000)] : [])],
   }));
   const meetings: Meeting[] = records.filter(record => record.opportunityId).slice(0, 5).map((record, index) => ({
-    id: `MTG-${1001 + index}`, recordId: record.id, opportunityId: record.opportunityId!, title: ["Franchise discovery discussion", "Investment and location review", "Brand expansion discussion"][index % 3], category: index === 0 ? "Manager meeting" : "Follow-up meeting", format: index % 2 ? "In person" : "Virtual", startAt: date(index === 0 ? -120 : 150 + index * 1440), duration: 30, assignedTo: record.owner, participants: index === 0 ? [record.owner, "Shakshay Gupta"] : [record.owner], manager: index === 0 ? "Shakshay Gupta" : "", brandRepresentative: "", brandEmail: "", customerEmail: record.email, agenda: "Review customer requirements, investment expectations and the next steps.", remarks: "", location: index % 2 ? "iFranchise office" : "", address: index % 2 ? "Jubilee Hills, Hyderabad, Telangana" : "", meetLink: "", status: index === 0 ? "Awaiting MOM" : "Pending sync", outcome: index === 0 ? "Conducted: Customer discussed budget and shortlisted locations." : "", version: 1, createdAt: date(-2880), minutes: [], history: [audit("Meeting created", "Review sample · Calendar integration is not connected; no invitations sent.", record.owner, now - 2880 * 60_000), ...(index === 0 ? [audit("Meeting outcome recorded", "Conducted: Customer discussed budget and shortlisted locations.", record.owner, now - 90 * 60_000)] : [])],
+    id: `MTG-${1001 + index}`, recordId: record.id, opportunityId: record.opportunityId!, title: ["Franchise discovery discussion", "Investment and location review", "Brand expansion discussion"][index % 3], category: index === 0 ? "Manager meeting" : "Follow-up meeting", format: index % 2 ? "In person" : "Virtual", startAt: date(index === 0 ? -120 : 150 + index * 1440), duration: 30, assignedTo: record.owner, participants: index === 0 ? [record.owner, "Shakshay Gupta"] : [record.owner], manager: index === 0 ? "Shakshay Gupta" : "", brandRepresentative: "", brandEmail: "", customerEmail: record.email, agenda: "Review customer requirements, investment expectations and the next steps.", remarks: "", location: index % 2 ? "iFranchise office" : "", address: index % 2 ? "Jubilee Hills, Hyderabad, Telangana" : "", meetingLink: null, externalEventId: null, externalConferenceId: null, conferenceProvider: "none", syncState: "not_applicable", lastSyncedAt: null, addGoogleMeetConference: false, status: index === 0 ? "Awaiting MOM" : "Pending sync", outcome: index === 0 ? "Conducted: Customer discussed budget and shortlisted locations." : "", version: 1, createdAt: date(-2880), minutes: [], history: [audit("Meeting created", "Review sample · Calendar integration is not connected; no invitations sent.", record.owner, now - 2880 * 60_000), ...(index === 0 ? [audit("Meeting outcome recorded", "Conducted: Customer discussed budget and shortlisted locations.", record.owner, now - 90 * 60_000)] : [])],
   }));
   return { records, followUps, meetings, notifications: [], settings: defaultSettings };
 }
@@ -72,6 +79,37 @@ export function updateMeetings(transform: (state: MeetingsState) => MeetingsStat
   current = next;
   publish();
 }
+
+async function pollGoogleCalendarChanges() {
+  if (calendarSyncInFlight || typeof document === "undefined" || document.visibilityState === "hidden") return;
+  calendarSyncInFlight = true;
+  try {
+    const result = await pullGoogleCalendarChanges(calendarSyncCursor);
+    calendarSyncCursor = result.cursor;
+    if (result.changes.length) updateMeetings(state => applyCalendarMeetingChanges(state, result.changes));
+  } catch {
+    // Network/auth recovery is retried on the next short poll without disrupting the meetings UI.
+  } finally { calendarSyncInFlight = false; }
+}
+
+function handleCalendarVisibility() { if (document.visibilityState === "visible") void pollGoogleCalendarChanges(); }
+function subscribeToGoogleCalendarChanges() {
+  calendarSyncSubscribers += 1;
+  if (calendarSyncSubscribers === 1) {
+    void pollGoogleCalendarChanges();
+    calendarSyncTimer = window.setInterval(() => void pollGoogleCalendarChanges(), 5_000);
+    document.addEventListener("visibilitychange", handleCalendarVisibility);
+  }
+  return () => {
+    calendarSyncSubscribers = Math.max(0, calendarSyncSubscribers - 1);
+    if (!calendarSyncSubscribers && calendarSyncTimer !== null) {
+      window.clearInterval(calendarSyncTimer);
+      calendarSyncTimer = null;
+      document.removeEventListener("visibilitychange", handleCalendarVisibility);
+    }
+  };
+}
+
 export function withCustomer(state: MeetingsState, record: CustomerRecord): MeetingsState {
   const previous = state.records.find(item => item.id === record.id);
   const merged = { ...previous, ...record, opportunityId: record.opportunityId ?? previous?.opportunityId };
@@ -86,6 +124,7 @@ export function useMeetings() {
   useEffect(() => {
     setNow(Date.now());
     try { initialize(); const records = directory(current.records); if (JSON.stringify(records) !== JSON.stringify(current.records)) updateMeetings(state => ({ ...state, records })); } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to load meeting data."); }
+    const unsubscribeCalendar = subscribeToGoogleCalendarChanges();
     const refresh = () => {
       setNow(Date.now());
       try {
@@ -96,7 +135,7 @@ export function useMeetings() {
     const onStorage = (event: StorageEvent) => { if (event.key === key) { try { current = readStored() ?? empty; publish(); } catch { setError("Could not read updated meeting data."); } } };
     const timer = window.setInterval(refresh, 15_000);
     window.addEventListener("storage", onStorage);
-    return () => { window.clearInterval(timer); window.removeEventListener("storage", onStorage); };
+    return () => { window.clearInterval(timer); window.removeEventListener("storage", onStorage); unsubscribeCalendar(); };
   }, [state === empty]);
   return { state, now, error, ready: state !== empty };
 }

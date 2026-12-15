@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canViewRecord, changeFollowUp, changeMeeting, collectReminders, createFollowUp, createMeeting, defaultSettings, followUpStatus, fromIst, istParts, meetingProfiles, reminderIsCurrent, updateReminderSettings } from "../modules/meetings/records.ts";
+import { applyCalendarMeetingChanges, canViewRecord, changeFollowUp, changeMeeting, collectReminders, createFollowUp, createMeeting, defaultSettings, followUpStatus, fromIst, istParts, meetingProfiles, reminderIsCurrent, updateReminderSettings } from "../modules/meetings/records.ts";
 
 const now = Date.parse("2026-11-18T06:00:00Z");
 const later = new Date(now + 3600000).toISOString();
@@ -9,7 +9,7 @@ const customer = { id: "ENQ-2401", name: "Asha Menon", owner: sales.name, email:
 const other = { ...customer, id: "ENQ-2", owner: "Swetha Chintada", opportunityId: "OPP-2" };
 const state = () => ({ records: [customer, other], followUps: [], meetings: [], notifications: [], settings: structuredClone(defaultSettings) });
 const draft = () => ({ recordId: customer.id, linkType: "Enquiry", title: "Confirm budget", description: "Discuss the requested investment range.", assignedTo: sales.name, dueAt: later, priority: "High", source: { id: "ACT-1", recordId: customer.id, title: "WhatsApp discussion", type: "WhatsApp Conversation", when: "18 Nov 2026" } });
-const meetingDraft = () => ({ recordId: customer.id, opportunityId: customer.opportunityId, title: "Investment discussion", category: "Manager meeting", format: "Virtual", startAt: later, duration: 30, assignedTo: sales.name, participants: [sales.name, manager.name], manager: manager.name, brandRepresentative: "", brandEmail: "", customerEmail: customer.email, agenda: "Review investment and agree next steps", remarks: "", location: "", address: "", meetLink: "" });
+const meetingDraft = () => ({ recordId: customer.id, opportunityId: customer.opportunityId, title: "Investment discussion", category: "Manager meeting", format: "Virtual", platform: "Google Meet", startAt: later, duration: 30, assignedTo: sales.name, participants: [sales.name, manager.name], manager: manager.name, brandRepresentative: "", brandEmail: "", customerEmail: customer.email, agenda: "Review investment and agree next steps", remarks: "", location: "", address: "", meetingLink: null, addGoogleMeetConference: true });
 
 test("IST date entry is timezone-independent and rejects impossible dates", () => {
   assert.equal(fromIst("2026-11-18", "11:30"), "2026-11-18T06:00:00.000Z");
@@ -67,9 +67,9 @@ test("only admins can set reminder timing and changes retain the old and new pol
   assert.match(updated.settings.history[0].detail, /30.*10/);
 });
 test("meeting validation requires valid opportunity, participants and conditional format details", () => {
-  for (const patch of [{ opportunityId: "wrong" }, { participants: [] }, { customerEmail: "bad" }, { meetLink: "https://example.com" }, { format: "In person", location: "", address: "" }, { category: "Brand meeting", brandRepresentative: "", brandEmail: "" }]) assert.throws(() => createMeeting(state(), sales, { ...meetingDraft(), ...patch }, now));
+  for (const patch of [{ opportunityId: "wrong" }, { participants: [] }, { customerEmail: "bad" }, { meetingLink: "http://example.com" }, { format: "In person", location: "", address: "" }, { category: "Brand meeting", brandRepresentative: "", brandEmail: "" }]) assert.throws(() => createMeeting(state(), sales, { ...meetingDraft(), ...patch }, now));
   const result = createMeeting(state(), sales, meetingDraft(), now);
-  assert.equal(result.meetings[0].status, "Pending sync"); assert.equal(result.meetings[0].meetLink, "");
+  assert.equal(result.meetings[0].status, "Pending sync"); assert.equal(result.meetings[0].meetingLink, null);
   assert.match(result.meetings[0].history[0].detail, /invitations pending/);
 });
 test("CRM meeting conflicts reject overlapping customers or participants but allow adjacent slots", () => {
@@ -93,4 +93,23 @@ test("meeting outcomes are explicit; minutes keep immutable versions and manager
   current = changeMeeting(current, manager, id, { type: "review", comment: "Proceed with the next action" }, now + 7400000);
   assert.equal(current.meetings[0].minutes[1].review.author, manager.name);
   assert.throws(() => changeMeeting(current, manager, id, { type: "reschedule", startAt: later, reason: "Change" }, now), /conducted/);
+});
+test("Google Calendar edits and cancellations reconcile into the mapped CRM meeting", () => {
+  const created = createMeeting(state(), sales, meetingDraft(), now).meetings[0];
+  const linked = { ...created, externalEventId: "google-event-1", syncState: "synced", lastSyncedAt: new Date(now).toISOString() };
+  const current = { ...state(), meetings: [linked] };
+  const editedAt = new Date(now + 60_000).toISOString();
+  const edited = applyCalendarMeetingChanges(current, [{ meetingId: linked.id, externalEventId: "google-event-1", status: "confirmed", title: "Updated investment review", description: "Updated agenda", location: "Kochi office", startAtUtc: new Date(now + 2 * 60 * 60_000).toISOString(), endAtUtc: new Date(now + 3 * 60 * 60_000).toISOString(), meetingLink: "https://meet.google.com/abc-defg-hij", externalConferenceId: "conf-1", observedAt: editedAt }]);
+  assert.equal(edited.meetings[0].title, "Updated investment review");
+  assert.equal(edited.meetings[0].agenda, "Updated agenda");
+  assert.equal(edited.meetings[0].startAt, new Date(now + 2 * 60 * 60_000).toISOString());
+  assert.equal(edited.meetings[0].duration, 60);
+  assert.equal(edited.meetings[0].location, "Kochi office");
+  assert.equal(edited.meetings[0].meetingLink, "https://meet.google.com/abc-defg-hij");
+  assert.equal(edited.meetings[0].syncState, "synced");
+  assert.match(edited.meetings[0].history[0].action, /updated in Google Calendar/);
+  const cancelled = applyCalendarMeetingChanges(edited, [{ meetingId: linked.id, externalEventId: "google-event-1", status: "cancelled", title: "", description: "", location: "", startAtUtc: null, endAtUtc: null, meetingLink: null, externalConferenceId: null, observedAt: new Date(now + 120_000).toISOString() }]);
+  assert.equal(cancelled.meetings[0].status, "Cancelled");
+  assert.match(cancelled.meetings[0].history[0].action, /cancelled in Google Calendar/);
+  assert.equal(applyCalendarMeetingChanges(cancelled, [{ meetingId: linked.id, externalEventId: "google-event-1", status: "cancelled", title: "", description: "", location: "", startAtUtc: null, endAtUtc: null, meetingLink: null, externalConferenceId: null, observedAt: new Date(now + 120_000).toISOString() }]), cancelled);
 });

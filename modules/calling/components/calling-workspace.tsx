@@ -1,25 +1,28 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { RiAddLine, RiArrowDownSLine, RiArrowLeftDownLine, RiArrowLeftLine, RiArrowRightUpLine, RiArrowUpLine, RiArrowUpSLine, RiBarChart2Line, RiCheckLine, RiDownloadLine, RiEyeLine, RiFilter3Line, RiInformationLine, RiListOrdered, RiPhoneLine, RiPlayLine, RiRefreshLine, RiSoundModuleLine, RiSearchLine, RiTeamLine, RiTimeLine, RiUpload2Line, RiUserAddLine, RiVoiceprintLine } from "@remixicon/react";
+import { useRouter } from "next/navigation";
+import { RiAddLine, RiArrowDownSLine, RiArrowLeftDownLine, RiArrowLeftLine, RiArrowRightUpLine, RiArrowUpLine, RiArrowUpSLine, RiCheckLine, RiDownloadLine, RiEyeLine, RiFilter3Line, RiInformationLine, RiListOrdered, RiPhoneLine, RiPlayLine, RiRefreshLine, RiSoundModuleLine, RiSearchLine, RiStarFill, RiStarLine, RiTeamLine, RiTimeLine, RiUpload2Line, RiUserAddLine, RiVoiceprintLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
+import { Avatar } from "@/components/base/avatar/avatar";
 import { CloseButton } from "@/components/base/buttons/close-button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { Input, InputBase, TextField } from "@/components/base/input/input";
+import { SearchField } from "@/components/base/search-field/search-field";
 import { Label } from "@/components/base/input/label";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
-import { Icon } from "@/modules/auth/components/icon";
+import { Icon, type IconName } from "@/modules/auth/components/icon";
 import { initialEnquiries } from "@/modules/leads/data";
 import { initialUsers } from "@/modules/users-roles/data";
 import { addPreviewNotification } from "@/modules/notifications/store";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
-import { DataTable, MetricCards, PageHeading, StatusLabel } from "@/modules/finance/components/shared";
+import { DataTable, MetricCards, PageHeading as FinancePageHeading, StatusLabel } from "@/modules/finance/components/shared";
 import { DateRangeFilter, isWithinDateRange } from "@/modules/shared/components/date-range-filter";
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
 import { detectCallingFlags, makeCallAudit, newCallId, useCallingStore } from "../store";
@@ -33,6 +36,26 @@ const views = [
   ["Insights & setup", ["Team Calling", "Call Reports", "Calling Settings"]],
 ] as const;
 const allViews = [...views.flatMap(([, names]) => names), "Opportunity timeline"];
+const sidebarOnlyViews = ["Suspicious Activity", "Opportunity timeline", "Call Reports", "Calling Settings"];
+const sectionSwitcherViews = ["Call History", "Team Calling", "Call Activity", "Unknown Numbers", "Call Recordings", "Voicemail & Automated Calls"];
+const sidebarOnlyItems: { view: string; label: string; icon: IconName }[] = [
+  { view: "Call Activity", label: "Call activity", icon: "phone" },
+  { view: "Suspicious Activity", label: "Review queue", icon: "alert" },
+  { view: "Opportunity timeline", label: "Opportunity timeline", icon: "layers" },
+  { view: "Call Reports", label: "Reports & analytics", icon: "chart" },
+  { view: "Calling Settings", label: "Configuration", icon: "settings" },
+];
+const CallingNavigationContext = createContext<{ current: string; navigate: (view: string) => void; choices: string[] }>({ current: "Call Activity", navigate: () => undefined, choices: allViews });
+function CallingSectionSelect() {
+  const navigation = useContext(CallingNavigationContext);
+  const selectedKey = navigation.choices.includes(navigation.current) ? navigation.current : null;
+  if (!selectedKey && navigation.current !== "Call Activity") return null;
+  return <Select aria-label="Calling section" selectedKey={selectedKey} renderValue={selectedKey ? undefined : navigation.current} onSelectionChange={key => { if (key) navigation.navigate(String(key)); }} className="call-section-select" popoverClassName="call-section-select-popover" triggerClassName="h-10">{navigation.choices.map(item => <SelectItem key={item} id={item} className="text-body-regular">{item === "Call Recordings" ? "Calling records" : item === "Unknown Numbers" ? "Unregistered numbers" : item === "Suspicious Activity" ? "Review queue" : item === "Call Reports" ? "Reports & analytics" : item === "Calling Settings" ? "Configuration" : item}</SelectItem>)}</Select>;
+}
+function PageHeading(props: { title: string; description?: string; actions?: ReactNode; titleExtra?: ReactNode }) {
+  const actions = props.title === "Call activity" ? props.actions : <div className="call-page-heading-actions">{props.actions}<CallingSectionSelect /></div>;
+  return <FinancePageHeading {...props} actions={actions} />;
+}
 const navigationGroups = [
   { label: "CALLING MANAGEMENT", links: [{ label: "Call activity", view: "Call Activity" }, { label: "Team Calling", view: "Team Calling" }, { label: "Opportunity timeline", view: "Opportunity timeline" }, { label: "Call recordings", view: "Call Recordings" }, { label: "Unregistered numbers", view: "Unknown Numbers" }, { label: "Review queue", view: "Suspicious Activity" }, { label: "Reports & analytics", view: "Call Reports" }, { label: "Configuration", view: "Calling Settings" }] },
 ];
@@ -47,7 +70,6 @@ const connected = (call: CallRecord) => call.status === "Connected" || call.stat
 const recordingStatusLabel = (status: CallRecord["recording"]) => status === "Metadata only" ? "Available" : status === "Upload failed" ? "Upload failed" : "Not recorded";
 const detailDuration = (seconds: number) => seconds < 60 ? `${seconds}s` : durationText(seconds);
 const callbackRequired = (call: CallRecord) => call.status === "Missed" || Boolean(call.followUpAt);
-const customerInitials = (name?: string) => !name || /unknown|unregistered/i.test(name) ? "UN" : name.trim().charAt(0).toUpperCase() || "UN";
 const fmtNumber = (value: number) => new Intl.NumberFormat("en-IN").format(value);
 
 function xmlEscape(value: string | number) {
@@ -125,42 +147,6 @@ function downloadCalls(rows: CallRecord[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadReportPdf(filename: string, lines: string[]) {
-  const wrapped = lines.flatMap(line => {
-    const words = line.replace(/[^\x20-\x7E]/g, "?").split(/\s+/);
-    const output: string[] = [];
-    let currentLine = "";
-    for (const word of words) {
-      if (currentLine && `${currentLine} ${word}`.length > 92) { output.push(currentLine); currentLine = word; }
-      else currentLine = currentLine ? `${currentLine} ${word}` : word;
-    }
-    if (currentLine) output.push(currentLine);
-    return output;
-  });
-  const pages = Array.from({ length: Math.max(1, Math.ceil(wrapped.length / 48)) }, (_, index) => wrapped.slice(index * 48, index * 48 + 48));
-  const objects: string[] = ["", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
-  const pageRefs: number[] = [];
-  pages.forEach((page, index) => {
-    const pageObject = 4 + index * 2;
-    const streamObject = pageObject + 1;
-    pageRefs.push(pageObject);
-    const stream = ["BT", "/F1 9 Tf", "42 800 Td", "13 TL", ...page.map((line, lineIndex) => `${lineIndex ? "T* " : ""}(${line.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)")}) Tj`), "ET"].join("\n");
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamObject} 0 R >>`);
-    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
-  });
-  objects[0] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[1] = `<< /Type /Pages /Kids [${pageRefs.map(ref => `${ref} 0 R`).join(" ")}] /Count ${pageRefs.length} >>`;
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
-  const xrefOffset = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  offsets.slice(1).forEach(offset => { pdf += `${String(offset).padStart(10, "0")} 00000 n \n`; });
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 function createSampleAudioBlob(durationSeconds = 7) {
   const sampleRate = 8000;
   const samples = sampleRate * Math.max(0, Math.floor(durationSeconds));
@@ -177,9 +163,10 @@ function downloadSampleAudio(callId: string, durationSeconds = 7) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function navHref(view: string) { return view === "Overview" || view === "Call Activity" ? "/library/modules/calling" : `/library/modules/calling?view=${encodeURIComponent(view)}`; }
+function navHref(view: string) { return `/library/modules/calling?view=${encodeURIComponent(view)}`; }
 
 export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
+  const router = useRouter();
   const { state, update, error, ready } = useCallingStore();
   const [profile, setProfile] = useState("CEO / Super Admin");
   useEffect(() => {
@@ -349,26 +336,31 @@ export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
     showActionMessage(action === "sync" ? "Sample recording synced" : "Sample recording uploaded");
   }
 
-  const nav = <nav className="review-navigation call-nav" aria-label="Calling Management navigation">
-    {navigationGroups.map(group => <section className="call-nav-group" key={group.label || "configuration"}>{group.links.filter(item => navAllowed(item.view, profile)).map(item => <Link key={item.view} className="review-overview-link" href={navHref(item.view)} aria-current={current === item.view ? "page" : undefined}><Icon name={item.view === "Call Activity" ? "phone" : item.view === "Team Calling" ? "users" : item.view === "Opportunity timeline" ? "layers" : item.view === "Call Recordings" ? "lock" : item.view === "Unknown Numbers" ? "phone" : item.view === "Suspicious Activity" ? "alert" : item.view === "Calling Settings" ? "settings" : "chart"} />{item.label}</Link>)}</section>)}
+  const availableViews = useMemo(() => sectionSwitcherViews.filter(name => navAllowed(name, profile) && !sidebarOnlyViews.includes(name)), [profile]);
+  useEffect(() => {
+    availableViews.forEach(name => router.prefetch(navHref(name)));
+  }, [availableViews, router]);
+  const sidebarNavigation = <nav className="review-navigation call-nav" aria-label="Calling review and reporting">
+    {sidebarOnlyItems.filter(item => navAllowed(item.view, profile)).map(item => <Link key={item.view} className="review-overview-link" href={navHref(item.view)} aria-current={current === item.view ? "page" : undefined}><Icon name={item.icon} />{item.label}</Link>)}
   </nav>;
-
-  return <ReviewShell moduleName="Calling Management" icon="phone" subtitle="Calling activity and oversight" overviewHref="/library/modules/calling" title={current} moduleDropdown navigation={nav} className="calling-shell">
+  return <ReviewShell moduleName="Calling Management" icon="phone" subtitle="Calling activity and oversight" overviewHref="/library/modules/calling" title={current} moduleDropdown navigation={sidebarNavigation} sidebarFooter={<div className="call-sidebar-spacer" aria-hidden="true" />} className="calling-shell">
     <div className="review-information call-page-content"><div className="fin-content-limit">
+      <CallingNavigationContext.Provider value={{ current, choices: availableViews, navigate: nextView => { router.push(navHref(nextView), { scroll: false }); } }}>
       {error ? <div className="fin-error" role="alert">{error}</div> : null}
       {!ready || !state ? <p className="call-loading">Loading calling workspace…</p> : <>
-        {current === "Overview" && <Overview calls={visibleCalls} flags={visibleFlags} talkSeconds={totalTalkSeconds} updateView={name => { window.location.href = navHref(name); }} />}
+        {current === "Overview" && <Overview calls={visibleCalls} flags={visibleFlags} talkSeconds={totalTalkSeconds} updateView={name => { router.push(navHref(name), { scroll: false }); }} />}
         {(["Call History", "Incoming Calls", "Outgoing Calls"] as string[]).includes(current) && <CallListPage current={current} rows={callsInView} search={search} setSearch={value => { setSearch(value); setPage(0); }} hiddenColumns={hiddenCallColumns} setHiddenColumns={setHiddenCallColumns} direction={directionFilter} setDirection={setDirectionFilter} status={statusFilter} setStatus={setStatusFilter} employee={employeeFilter} setEmployee={setEmployeeFilter} team={teamFilter} setTeam={setTeamFilter} sort={sortOrder} setSort={setSortOrder} known={knownFilter} setKnown={setKnownFilter} recording={recordingFilter} setRecording={setRecordingFilter} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} filtersOpen={filtersOpen} setFiltersOpen={setFiltersOpen} page={page} setPage={setPage} onAdd={() => setCallModal(true)} onOpen={call => setDetailId(call.id)} canExport={canExport} onExport={() => downloadCalls(callsInView)} />}
-        {current === "Call Activity" && <CallActivityPage calls={visibleCalls} onOpen={call => setDetailId(call.id)} />}
+        {current === "Call Activity" && <CallActivityPage calls={visibleCalls} search={search} setSearch={setSearch} onOpen={call => setDetailId(call.id)} />}
         {current === "Opportunity timeline" && <ActivityPage calls={visibleCalls} onOpen={call => setDetailId(call.id)} />}
         {current === "Call Recordings" && <RecordingPage calls={visibleCalls} onOpen={call => { setAutoPlayRecording(false); setDetailId(call.id); }} onPlay={call => { setAutoPlayRecording(true); setDetailId(call.id); showActionMessage("Sample recording is playing"); }} onSync={call => updateRecording(call, "sync")} onUpload={call => updateRecording(call, "upload")} onNotice={showActionMessage} />}
         {current === "Unknown Numbers" && <UnknownPage calls={visibleCalls} onAssociate={phone => { setAssociationPhone(phone); showActionMessage("Choose a contact to associate this number"); }} onOpen={call => { setDetailId(call.id); showActionMessage("Call details opened"); }} />}
         {current === "Suspicious Activity" && <FlagsPage flags={visibleFlags} canReview={canReview} onOpen={flag => setFlagDetail(flag)} />}
         {current === "Voicemail & Automated Calls" && <VoicemailPage calls={visibleCalls} onOpen={call => setDetailId(call.id)} />}
         {current === "Team Calling" && <TeamPage calls={visibleCalls} flags={visibleFlags} onOpen={call => setDetailId(call.id)} />}
-        {current === "Call Reports" && <ReportsPage calls={visibleCalls} flags={visibleFlags} canExport={canExport} />}
+        {current === "Call Reports" && <ReportsPage calls={visibleCalls} flags={visibleFlags} />}
         {current === "Calling Settings" && canConfigure && <SettingsPage state={state} onChange={updateSettings} />}
       </>}
+      </CallingNavigationContext.Provider>
     </div></div>
 
     <CallFormModal isOpen={callModal} onOpenChange={setCallModal} onSave={saveCall} profile={profile} />
@@ -382,7 +374,6 @@ export function CallingWorkspace({ view = "Overview" }: { view?: string }) {
 function navAllowed(name: string, profile: string) {
   if (name === "Calling Settings") return profile === "CEO / Super Admin" || profile === "IT Administrator";
   if (["Suspicious Activity", "Team Calling"].includes(name)) return profile !== "BDA / Sales Executive";
-  if (name === "Call Reports") return true;
   return true;
 }
 
@@ -422,7 +413,7 @@ function CallListPage({ current, rows, search, setSearch, hiddenColumns, setHidd
   return <div className="call-history-page">
       <PageHeading title={current} description="Find a captured call, review its CRM relationship and inspect its original metadata." actions={<>{filterControl}{hiddenColumnControl}<Button variant="secondary" leadingIcon={RiDownloadLine} onClick={onExport} disabled={!canExport}>Export</Button><Button leadingIcon={RiAddLine} onClick={onAdd}>Add preview call</Button></>} />
     <section className="fin-panel call-list-panel">
-      <DataTable headers={callListHeaders} initialFrozenColumns={[0, 1]} hiddenColumns={hiddenColumns} onHiddenColumnsChange={setHiddenColumns} empty={!rowsForPage.length}>{rowsForPage.map(call => <tr key={call.id} className="call-row-clickable" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-link">{call.id}</span></td><td><span className="call-name-button">{call.contactName ?? "Unknown number"}</span></td><td dir="ltr">{call.phone}</td><td>{call.employeeName}</td><td>{call.opportunityId ? <Link href={`/library/modules/leads?enquiry=${encodeURIComponent(call.opportunityId)}`} onClick={event => event.stopPropagation()}>{call.opportunityId}</Link> : "—"}</td><td>{call.direction}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><StatusLabel>{recordingStatusLabel(call.recording)}</StatusLabel></td></tr>)}</DataTable>
+      <DataTable headers={callListHeaders} initialFrozenColumns={[0, 1]} hiddenColumns={hiddenColumns} onHiddenColumnsChange={setHiddenColumns} empty={!rowsForPage.length}>{rowsForPage.map(call => <tr key={call.id} className="call-row-clickable" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-link">{call.id}</span></td><td><span className="call-name-button">{call.contactName ?? "Unknown number"}</span></td><td dir="ltr">{call.phone}</td><td>{call.employeeName}</td><td>{call.opportunityId ? <Link className="call-opportunity-id" href={`/library/modules/leads?enquiry=${encodeURIComponent(call.opportunityId)}`} onClick={event => event.stopPropagation()}>{call.opportunityId}</Link> : "—"}</td><td>{call.direction}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><StatusLabel>{recordingStatusLabel(call.recording)}</StatusLabel></td></tr>)}</DataTable>
       <div className="call-table-footer"><span>{actualTotal} records</span><div><Button variant="secondary" size="small" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}>Previous</Button><span>Page {Math.min(page + 1, Math.max(1, Math.ceil(actualTotal / 10)))} of {Math.max(1, Math.ceil(actualTotal / 10))}</span><Button variant="secondary" size="small" onClick={() => setPage(page + 1)} disabled={(page + 1) * 10 >= actualTotal}>Next</Button></div></div>
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Narrow calls by direction, status, owner, recording and date." resultCount={actualTotal}>{filterFields}</CallFilterDrawer>
@@ -433,29 +424,43 @@ function CallTable({ rows, onOpen }: { rows: CallRecord[]; onOpen: (call: CallRe
   return <DataTable headers={["Call", "Customer", "Employee", "Direction", "Date", "Status"]} empty={!rows.length}>{rows.map(call => <tr key={call.id}><td><button className="call-link" onClick={() => onOpen(call)}>{call.id}</button></td><td>{call.contactName ?? call.phone}</td><td>{call.employeeName}</td><td>{call.direction}</td><td>{displayDate(call.startedAt)}</td><td><StatusLabel>{call.status}</StatusLabel></td></tr>)}</DataTable>;
 }
 
-function CallActivityPage({ calls, onOpen }: { calls: CallRecord[]; onOpen: (call: CallRecord) => void }) {
+function CallActivityPage({ calls, search, setSearch, onOpen }: { calls: CallRecord[]; search: string; setSearch: (value: string) => void; onOpen: (call: CallRecord) => void }) {
   const tabs = ["All calls", "Outgoing", "Incoming", "Connected", "Missed", "Callbacks"];
   const [activeTab, setActiveTab] = useState("All calls");
-  const [search, setSearch] = useState("");
+  const [favouriteIds, setFavouriteIds] = useState<string[]>([]);
+  const [favouriteStateLoaded, setFavouriteStateLoaded] = useState(false);
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [overviewOpen, setOverviewOpen] = useState(false);
   const [direction, setDirection] = useState("All directions");
   const [status, setStatus] = useState("All statuses");
   const [employee, setEmployee] = useState("All employees");
   const [recording, setRecording] = useState("All recordings");
   const [talkTime, setTalkTime] = useState("Any duration");
   const callsFade = useScrollFade();
-  const callbacks = calls.filter(callbackRequired);
-  const connectedCalls = calls.filter(connected);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("ifranchise:calling:favourites");
+      if (saved) setFavouriteIds(JSON.parse(saved) as string[]);
+    } catch {
+      setFavouriteIds([]);
+    } finally {
+      setFavouriteStateLoaded(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (favouriteStateLoaded) window.localStorage.setItem("ifranchise:calling:favourites", JSON.stringify(favouriteIds));
+  }, [favouriteIds, favouriteStateLoaded]);
+  const toggleFavourite = (callId: string) => setFavouriteIds(ids => ids.includes(callId) ? ids.filter(id => id !== callId) : [...ids, callId]);
   const dateFiltered = calls.filter(call => isWithinDateRange(call.startedAt, dateFrom, dateTo));
   const tabRows = dateFiltered.filter(call => activeTab === "Outgoing" ? call.direction === "Outgoing" : activeTab === "Incoming" ? call.direction === "Incoming" : activeTab === "Connected" ? connected(call) : activeTab === "Missed" ? call.status === "Missed" : activeTab === "Callbacks" ? callbackRequired(call) : true);
   const rows = tabRows.filter(call => {
     const query = search.trim().toLowerCase();
     const recordingLabel = recordingStatusLabel(call.recording);
     const minDuration = talkTime === "1+ minute" ? 60 : talkTime === "5+ minutes" ? 300 : talkTime === "15+ minutes" ? 900 : 0;
-    return (!query || `${call.id} ${call.contactName ?? ""} ${call.phone} ${call.employeeName}`.toLowerCase().includes(query))
+    return (!favouritesOnly || favouriteIds.includes(call.id))
+      && (!query || `${call.id} ${call.contactName ?? ""} ${call.phone} ${call.employeeName}`.toLowerCase().includes(query))
       && (direction === "All directions" || call.direction === direction)
       && (status === "All statuses" || call.status === status)
       && (employee === "All employees" || call.employeeName === employee)
@@ -463,22 +468,21 @@ function CallActivityPage({ calls, onOpen }: { calls: CallRecord[]; onOpen: (cal
       && (!minDuration || (connected(call) && call.durationSeconds >= minDuration));
   }).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const tabCount = (tab: string) => dateFiltered.filter(call => tab === "Outgoing" ? call.direction === "Outgoing" : tab === "Incoming" ? call.direction === "Incoming" : tab === "Connected" ? connected(call) : tab === "Missed" ? call.status === "Missed" : tab === "Callbacks" ? callbackRequired(call) : true).length;
-  const activeFilterCount = Number(Boolean(search.trim())) + Number(Boolean(dateFrom || dateTo)) + Number(direction !== "All directions") + Number(status !== "All statuses") + Number(employee !== "All employees") + Number(recording !== "All recordings") + Number(talkTime !== "Any duration");
-  const clearFilters = () => { setSearch(""); setDateFrom(""); setDateTo(""); setDirection("All directions"); setStatus("All statuses"); setEmployee("All employees"); setRecording("All recordings"); setTalkTime("Any duration"); setActiveTab("All calls"); };
+  const activeFilterCount = Number(Boolean(search.trim())) + Number(Boolean(dateFrom || dateTo)) + Number(direction !== "All directions") + Number(status !== "All statuses") + Number(employee !== "All employees") + Number(recording !== "All recordings") + Number(talkTime !== "Any duration") + Number(favouritesOnly);
+  const clearFilters = () => { setSearch(""); setDateFrom(""); setDateTo(""); setDirection("All directions"); setStatus("All statuses"); setEmployee("All employees"); setRecording("All recordings"); setTalkTime("Any duration"); setFavouritesOnly(false); setActiveTab("All calls"); };
   const filters = <Button variant="secondary" iconOnly aria-label={activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"} title={activeFilterCount ? `Filters · ${activeFilterCount} active` : "Filters"} leadingIcon={RiFilter3Line} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}>{activeFilterCount ? <span className="call-filter-count">{activeFilterCount}</span> : null}</Button>;
   return <div className="call-activity-page">
-    <PageHeading title="Call activity" description="Review customer calls, outcomes and follow-up activity." actions={<div className="call-module-heading-actions">
-      <Button variant="secondary" iconOnly leadingIcon={RiBarChart2Line} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-expanded={overviewOpen} aria-controls="call-activity-overview" onClick={() => setOverviewOpen(open => !open)} />{filters}
+    <PageHeading title="Call activity" actions={<div className="call-activity-heading-actions">
+      <SearchField aria-label="Search call activity" placeholder="Search calls, customers and employees…" value={search} onChange={setSearch} className="call-activity-global-search" />
+      <div className="call-activity-tool-actions">
+        <Button className="call-favourites-button" variant={favouritesOnly ? "primary" : "secondary"} leadingIcon={favouritesOnly ? RiStarFill : RiStarLine} aria-pressed={favouritesOnly} onClick={() => setFavouritesOnly(value => !value)}>Favourites ({favouriteIds.length})</Button>
+        {filters}
+        <CallingSectionSelect />
+      </div>
     </div>} />
-    {overviewOpen ? <div id="call-activity-overview" className="call-activity-metrics" aria-label="Call activity summary">
-      <div><span><Icon name="phone" />Total calls</span><strong>{fmtNumber(calls.length)}</strong><small>{fmtNumber(calls.filter(call => call.direction === "Outgoing").length)} out · {fmtNumber(calls.filter(call => call.direction === "Incoming").length)} in</small></div>
-      <div><span><Icon name="check" />Connected calls</span><strong>{fmtNumber(connectedCalls.length)}</strong><small>connection recorded</small></div>
-      <div><span><Icon name="clock" />Connected talk time</span><strong>{talkTimeText(connectedCalls.reduce((sum, call) => sum + call.durationSeconds, 0))}</strong></div>
-      <div><span><Icon name="phone" />Callbacks required</span><strong>{fmtNumber(callbacks.length)}</strong><small>from missed calls</small></div>
-    </div> : null}
     <section className="fin-panel call-activity-panel">
       <div className="call-activity-tabs" role="tablist" aria-label="Filter calls by type">{tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? "is-active" : ""} onClick={() => setActiveTab(tab)}><span>{tab}</span><small>{fmtNumber(tabCount(tab))}</small></button>)}</div>
-      <div className="call-activity-table-region"><div className="call-activity-table-scroll" onScroll={callsFade.onScroll}><DataTable headers={["Customer / phone number", "Direction", "Employee", "Started", "Talk time", "Call status", "Recording"]} empty={!rows.length}>{rows.map(call => <tr key={call.id} className="call-activity-row" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-customer-cell"><span className="call-customer-avatar" aria-hidden="true">{customerInitials(call.contactName)}</span><span className="call-customer-text"><strong>{call.contactName ?? "Unknown number"}</strong><small dir="ltr">{call.phone}</small></span></span></td><td>{call.direction === "Outgoing" ? <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowRightUpLine /></span>Outgoing</span> : <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowLeftDownLine /></span>Incoming</span>}</td><td>{call.employeeName}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><span className="call-recording-cell"><Icon name="phone" />{recordingStatusLabel(call.recording)}</span></td></tr>)}</DataTable></div><ScrollFade progress={callsFade.progress} className="call-activity-table-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
+      <div className="call-activity-table-region"><div className="call-activity-table-scroll" onScroll={callsFade.onScroll}><DataTable headers={["", "Customer / phone number", "Direction", "Employee", "Started", "Talk time", "Call status", "Recording"]} empty={!rows.length}>{rows.map(call => <tr key={call.id} className="call-activity-row" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><button type="button" className="call-row-favourite" aria-label={favouriteIds.includes(call.id) ? `Remove ${call.contactName ?? call.phone} from favourites` : `Add ${call.contactName ?? call.phone} to favourites`} aria-pressed={favouriteIds.includes(call.id)} onClick={event => { event.stopPropagation(); toggleFavourite(call.id); }}>{favouriteIds.includes(call.id) ? <RiStarFill aria-hidden="true" /> : <RiStarLine aria-hidden="true" />}</button></td><td><span className="call-customer-cell"><Avatar size="md" personName={call.contactName ?? "Unknown person"} alt="" /><span className="call-customer-text"><strong>{call.contactName ?? "Unknown number"}</strong><small dir="ltr">{call.phone}</small></span></span></td><td>{call.direction === "Outgoing" ? <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowRightUpLine /></span>Outgoing</span> : <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowLeftDownLine /></span>Incoming</span>}</td><td>{call.employeeName}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><span className="call-recording-cell"><Icon name="phone" />{recordingStatusLabel(call.recording)}</span></td></tr>)}</DataTable></div><ScrollFade progress={callsFade.progress} className="call-activity-table-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={clearFilters} description="Filter calls by the fields shown in the activity list." resultCount={rows.length}><div className="call-filter-panel-fields"><Input className="call-filter-wide" label="Search calls" aria-label="Search calls" placeholder="Name, phone number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="bg-background-primary-default text-text-primary ring-1 ring-border-button-default" /><DateRangeFilter className="call-filter-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} /><Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Call status" selectedKey={status} onSelectionChange={key => setStatus(String(key))}>{["All statuses", "Connected", "Completed", "Missed", "Rejected", "Busy", "Failed", "Initiated", "Ringing", "Voicemail suspected"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Employee" selectedKey={employee} onSelectionChange={key => setEmployee(String(key))}>{["All employees", ...new Set(calls.map(call => call.employeeName))].sort().map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Recording" selectedKey={recording} onSelectionChange={key => setRecording(String(key))}>{["All recordings", "Available", "Upload failed", "Not recorded"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Talk time" selectedKey={talkTime} onSelectionChange={key => setTalkTime(String(key))}>{["Any duration", "1+ minute", "5+ minutes", "15+ minutes"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div></CallFilterDrawer>
   </div>;
@@ -521,11 +525,11 @@ function ActivityPage({ calls, onOpen }: { calls: CallRecord[]; onOpen: (call: C
       <div className="call-opportunity-workspace">
         <aside className="call-opportunity-list" aria-label="Linked opportunities">
           <div className="call-opportunity-list-heading">Linked opportunities <span>{fmtNumber(matchingOpportunities.length)}</span></div>
-          <div className="call-opportunity-list-scroll">{matchingOpportunities.map(item => <button type="button" key={item.id} className={`call-opportunity-option ${activeId === item.id ? "is-selected" : ""}`} aria-pressed={activeId === item.id} onClick={() => setSelectedOpportunity(item.id)}><span className="call-team-avatar" aria-hidden="true">{customerInitials(item.name)}</span><span><strong>{item.name}</strong><small>{item.id}{item.brand ? ` · ${item.brand}` : ""}</small></span></button>)}{!matchingOpportunities.length ? <p className="call-opportunity-empty">No linked opportunities found.</p> : null}</div>
+          <div className="call-opportunity-list-scroll">{matchingOpportunities.map(item => <button type="button" key={item.id} className={`call-opportunity-option ${activeId === item.id ? "is-selected" : ""}`} aria-pressed={activeId === item.id} onClick={() => setSelectedOpportunity(item.id)}><Avatar size="md" personName={item.name} alt="" /><span><strong>{item.name}</strong><small>{item.id}{item.brand ? ` · ${item.brand}` : ""}</small></span></button>)}{!matchingOpportunities.length ? <p className="call-opportunity-empty">No linked opportunities found.</p> : null}</div>
         </aside>
         <section className="call-opportunity-detail" aria-label="Selected opportunity calls">
           {activeOpportunity ? <>
-            <header className="call-opportunity-contact"><span className="call-team-avatar" aria-hidden="true">{customerInitials(activeOpportunity.name)}</span><div><h3>{activeOpportunity.name}</h3><p>{activeOpportunity.name}{activeOpportunity.brand ? ` · ${activeOpportunity.brand}` : ""} · {activeOpportunity.latest?.phone}</p><span>{activeOpportunity.id}</span></div>{activeOpportunity.latest ? <Button variant="secondary" size="small" leadingIcon={RiPhoneLine} onClick={() => onOpen(activeOpportunity.latest!)}>Call details</Button> : null}</header>
+            <header className="call-opportunity-contact"><Avatar size="md" personName={activeOpportunity.name} alt="" /><div><h3>{activeOpportunity.name}</h3><p>{activeOpportunity.name}{activeOpportunity.brand ? ` · ${activeOpportunity.brand}` : ""} · {activeOpportunity.latest?.phone}</p><span>{activeOpportunity.id}</span></div>{activeOpportunity.latest ? <Button variant="secondary" size="small" leadingIcon={RiPhoneLine} onClick={() => onOpen(activeOpportunity.latest!)}>Call details</Button> : null}</header>
             <div className="call-opportunity-timeline-region"><div className="call-opportunity-timeline-scroll" onScroll={timelineFade.onScroll}><div className="call-opportunity-timeline">{activeCalls.map(call => <article className="call-timeline-item" key={call.id}>
               <div className={`call-timeline-marker ${call.direction === "Outgoing" ? "is-outgoing" : "is-incoming"}`} aria-label={`${call.direction} call`}><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine />{call.direction === "Outgoing" ? <RiArrowRightUpLine /> : <RiArrowLeftDownLine />}</span></div>
               <div className="call-timeline-content"><div className="call-activity-summary"><div className="call-activity-main"><div className="call-timeline-top"><strong>{call.direction} call · {call.contactName ?? "Unknown number"}</strong><StatusLabel>{call.status}</StatusLabel></div><div className="call-activity-meta"><span>{new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(call.startedAt))}</span><span>{call.employeeName}</span><span>{call.id}</span></div><div className="call-opportunity-call-meta"><span><RiTimeLine aria-hidden="true" />{connected(call) ? durationText(call.durationSeconds) : "—"}</span><bdi>{call.phone}</bdi></div></div><Button size="small" variant="secondary" onClick={() => onOpen(call)}>Details</Button></div><div className="call-opportunity-card-footer"><span className="call-recording-cell"><RiVoiceprintLine aria-hidden="true" />{recordingStatusLabel(call.recording)}</span>{call.opportunityId ? <Link href={`/library/modules/leads?enquiry=${encodeURIComponent(call.opportunityId)}`}>Open opportunity</Link> : null}</div></div>
@@ -566,7 +570,7 @@ function RecordingPage({ calls, onOpen, onPlay, onSync, onUpload, onNotice }: { 
     </div>} />
     <section className="fin-panel call-recordings-panel">
       <div className="call-activity-tabs call-recordings-tabs" role="tablist" aria-label="Filter recordings by availability">{tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? "is-active" : ""} onClick={() => setActiveTab(tab)}><span>{tab}</span><small>{fmtNumber(countFor(tab))}</small></button>)}</div>
-      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Call / customer", "Recorded at", "Recording duration", "Availability", "Synchronization", "Actions"]} empty={!rows.length}>{rows.map(call => <tr key={call.id}><td><button className="call-link" onClick={() => onOpen(call)}>{call.contactName ?? call.phone}</button><small className="call-subcell">{call.id} · {call.direction}</small></td><td>{call.recording === "Unavailable" || call.recording === "Not captured" ? <><span>—</span><small className="call-subcell">No recording captured</small></> : displayCallDate(call.startedAt)}</td><td>{call.recording === "Metadata only" ? durationText(call.durationSeconds) : "—"}</td><td>{call.recording === "Metadata only" ? <span className="call-recording-available-pill"><StatusLabel>Available</StatusLabel></span> : <StatusLabel>{recordingStatusLabel(call.recording)}</StatusLabel>}</td><td>{call.syncStatus === "Synced · preview" ? "Synchronized" : call.syncStatus === "Upload failed" ? "Retry required" : call.syncStatus === "Not connected" ? "Pending sync" : "Metadata retained"}</td><td><div className="call-recording-actions">{call.syncStatus === "Not connected" ? <Button variant="ghost" iconOnly size="small" leadingIcon={RiRefreshLine} aria-label={`Sync sample recording for ${call.id}`} title="Sync recording" onClick={() => onSync(call)} /> : call.syncStatus === "Upload failed" || call.recording === "Upload failed" ? <Button variant="ghost" iconOnly size="small" leadingIcon={RiUpload2Line} aria-label={`Upload sample recording for ${call.id}`} title="Upload recording" onClick={() => onUpload(call)} /> : call.recording === "Metadata only" ? <><Button variant="ghost" iconOnly size="small" leadingIcon={RiPlayLine} aria-label={`Play sample recording for ${call.id}`} title="Play recording" onClick={() => { onPlay(call); onNotice("Sample recording is playing"); }} /><Button variant="ghost" iconOnly size="small" leadingIcon={RiDownloadLine} aria-label={`Download sample recording for ${call.id}`} title="Download recording" onClick={() => { downloadSampleAudio(call.id, connected(call) ? call.durationSeconds : 7); onNotice("Sample recording downloaded"); }} /></> : <Button variant="ghost" iconOnly size="small" leadingIcon={RiEyeLine} aria-label={`View recording reason for ${call.id}`} title="View recording reason" onClick={() => { onOpen(call); onNotice("Recording details opened"); }} />}</div></td></tr>)}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
+      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Call / customer", "Recorded at", "Recording duration", "Availability", "Synchronization", "Actions"]} empty={!rows.length}>{rows.map(call => <tr key={call.id}><td><span className="call-customer-cell"><Avatar size="md" personName={call.contactName ?? "Unknown person"} alt="" /><span className="call-customer-text"><button className="call-link" onClick={() => onOpen(call)}>{call.contactName ?? call.phone}</button><small>{call.id} · {call.direction}</small></span></span></td><td>{call.recording === "Unavailable" || call.recording === "Not captured" ? <><span>—</span><small className="call-subcell">No recording captured</small></> : displayCallDate(call.startedAt)}</td><td>{call.recording === "Metadata only" ? durationText(call.durationSeconds) : "—"}</td><td>{call.recording === "Metadata only" ? <span className="call-recording-available-pill"><StatusLabel>Available</StatusLabel></span> : <StatusLabel>{recordingStatusLabel(call.recording)}</StatusLabel>}</td><td>{call.syncStatus === "Synced · preview" ? "Synchronized" : call.syncStatus === "Upload failed" ? "Retry required" : call.syncStatus === "Not connected" ? "Pending sync" : "Metadata retained"}</td><td><div className="call-recording-actions">{call.syncStatus === "Not connected" ? <Button variant="ghost" iconOnly size="small" leadingIcon={RiRefreshLine} aria-label={`Sync sample recording for ${call.id}`} title="Sync recording" onClick={() => onSync(call)} /> : call.syncStatus === "Upload failed" || call.recording === "Upload failed" ? <Button variant="ghost" iconOnly size="small" leadingIcon={RiUpload2Line} aria-label={`Upload sample recording for ${call.id}`} title="Upload recording" onClick={() => onUpload(call)} /> : call.recording === "Metadata only" ? <><Button variant="ghost" iconOnly size="small" leadingIcon={RiPlayLine} aria-label={`Play sample recording for ${call.id}`} title="Play recording" onClick={() => { onPlay(call); onNotice("Sample recording is playing"); }} /><Button variant="ghost" iconOnly size="small" leadingIcon={RiDownloadLine} aria-label={`Download sample recording for ${call.id}`} title="Download recording" onClick={() => { downloadSampleAudio(call.id, connected(call) ? call.durationSeconds : 7); onNotice("Sample recording downloaded"); }} /></> : <Button variant="ghost" iconOnly size="small" leadingIcon={RiEyeLine} aria-label={`View recording reason for ${call.id}`} title="View recording reason" onClick={() => { onOpen(call); onNotice("Recording details opened"); }} />}</div></td></tr>)}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={() => { setSearch(""); setDateFrom(""); setDateTo(""); setDirection("All directions"); setSyncState("All sync states"); setTalkTime("Any duration"); }} description="Filter recordings by customer, date, duration and synchronization state." resultCount={rows.length}><div className="call-filter-panel-fields"><Input className="call-filter-wide" label="Search recordings" aria-label="Search recordings" placeholder="Name, number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="bg-background-primary-default text-text-primary ring-1 ring-border-button-default" /><DateRangeFilter className="call-filter-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} /><Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Synchronization" selectedKey={syncState} onSelectionChange={key => setSyncState(String(key))}>{["All sync states", "Synchronized", "Pending sync", "Retry required", "Metadata retained"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Select label="Recording duration" selectedKey={talkTime} onSelectionChange={key => setTalkTime(String(key))}>{["Any duration", "1+ minute", "5+ minutes", "15+ minutes"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div></CallFilterDrawer>
   </div>;
@@ -592,7 +596,7 @@ function UnknownPage({ calls, onAssociate, onOpen }: { calls: CallRecord[]; onAs
     </div>} />
     <section className="fin-panel call-unregistered-panel">
       <div className="call-activity-tabs" role="tablist" aria-label="Filter unregistered numbers">{tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? "is-active" : ""} onClick={() => setActiveTab(tab)}><span>{tab}</span><small>{fmtNumber(countFor(tab))}</small></button>)}</div>
-      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Number / call history", "Attempts", "Direction", "Connected time", "First call", "Latest call", "Review", "Actions"]} empty={!filtered.length}>{filtered.map(group => <tr key={group.phone}><td><bdi>{group.phone}</bdi><small className="call-subcell">{group.rows.map(call => call.employeeName).filter((name, index, names) => names.indexOf(name) === index).join(" · ")}</small></td><td>{group.attempts}</td><td>{[...new Set(group.rows.map(call => call.direction))].join(" · ")}</td><td>{durationText(group.seconds)}</td><td>{displayDate(group.first.startedAt)}</td><td>{displayDate(group.latest.startedAt)}</td><td><StatusLabel>{group.reviewed ? "Reviewed" : "Needs review"}</StatusLabel></td><td><div className="call-row-actions call-unknown-actions"><Button variant="ghost" iconOnly size="small" leadingIcon={RiEyeLine} aria-label={`View calls for ${group.phone}`} title="View calls" onClick={() => onOpen(group.latest)} /><Button variant="ghost" iconOnly size="small" leadingIcon={RiUserAddLine} aria-label={`Associate ${group.phone}`} title="Associate number" onClick={() => onAssociate(group.phone)} /></div></td></tr>)}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
+      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Number / call history", "Attempts", "Direction", "Connected time", "First call", "Latest call", "Review", "Actions"]} empty={!filtered.length}>{filtered.map(group => { const employeeNames = [...new Set(group.rows.map(call => call.employeeName))]; return <tr key={group.phone}><td><span className="call-customer-cell"><Avatar size="md" personName="Unknown person" alt="" /><span className="call-customer-text"><bdi>{group.phone}</bdi><small className="call-table-subpeople">{employeeNames.map(name => <span key={name}><Avatar size="xs" personName={name} alt="" />{name}</span>)}</small></span></span></td><td>{group.attempts}</td><td>{[...new Set(group.rows.map(call => call.direction))].join(" · ")}</td><td>{durationText(group.seconds)}</td><td>{displayDate(group.first.startedAt)}</td><td>{displayDate(group.latest.startedAt)}</td><td><StatusLabel>{group.reviewed ? "Reviewed" : "Needs review"}</StatusLabel></td><td><div className="call-row-actions call-unknown-actions"><Button variant="ghost" iconOnly size="small" leadingIcon={RiEyeLine} aria-label={`View calls for ${group.phone}`} title="View calls" onClick={() => onOpen(group.latest)} /><Button variant="ghost" iconOnly size="small" leadingIcon={RiUserAddLine} aria-label={`Associate ${group.phone}`} title="Associate number" onClick={() => onAssociate(group.phone)} /></div></td></tr>; })}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
       {filtered.length ? <p className="call-table-note call-unregistered-note">Unregistered numbers stay traceable. Link a number to a contact when its identity is confirmed.</p> : null}
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={() => { setSearch(""); setDateFrom(""); setDateTo(""); setDirection("All directions"); }} description="Filter unregistered number history by search, date and direction." resultCount={filtered.length}><div className="call-filter-panel-fields"><Input className="call-filter-wide" label="Search numbers" aria-label="Search unregistered numbers" placeholder="Name, number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="bg-background-primary-default text-text-primary ring-1 ring-border-button-default" /><DateRangeFilter className="call-filter-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} /><Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div></CallFilterDrawer>
@@ -622,7 +626,7 @@ function FlagsPage({ flags, canReview, onOpen }: { flags: CallingFlag[]; canRevi
     {infoOpen ? <section className="call-investigation-note"><Icon name="alert" /><p>Flags identify patterns for review. Your Reporting Manager can review and resolve these activities.</p></section> : null}
     <section className="fin-panel call-flags-panel">
       <div className="call-activity-tabs" role="tablist" aria-label="Filter flags by review status">{tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? "is-active" : ""} onClick={() => setActiveTab(tab)}><span>{tab}</span><small>{fmtNumber(countFor(tab))}</small></button>)}</div>
-      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Number / employee", "Flag reason", "Attempts", "Connected time", "Severity", "Status", "Actions"]} empty={!rows.length}>{rows.map(flag => <tr key={flag.id}><td><bdi>{flag.contactName ?? flag.phone}</bdi><small className="call-subcell">{flag.employeeName}</small></td><td className="call-reason-cell">{flag.reason}<small className="call-subcell">{flag.id} · {displayDate(flag.latestAt)}</small></td><td>{flag.count}</td><td>{durationText(flag.connectedSeconds)}</td><td><StatusLabel>{flag.severity}</StatusLabel></td><td><StatusLabel>{flag.status}</StatusLabel></td><td><Button size="small" variant="secondary" onClick={() => onOpen(flag)}>View evidence</Button></td></tr>)}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
+      <div className="call-recordings-table-region"><div className="call-recordings-table-scroll" onScroll={fade.onScroll}><DataTable headers={["Number", "Flag reason", "Attempts", "Connected time", "Severity", "Status", "Actions"]} empty={!rows.length}>{rows.map(flag => <tr key={flag.id} className="call-flag-row" tabIndex={0} aria-label={`Open evidence for ${flag.contactName ?? flag.phone}`} onClick={() => onOpen(flag)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(flag); } }}><td><span className="call-customer-cell"><Avatar size="md" personName={flag.contactName ?? "Unknown person"} alt="" /><bdi>{flag.contactName ?? flag.phone}</bdi></span></td><td className="call-reason-cell"><span className="call-reason-preview">{flag.reason}</span><small className="call-subcell">{flag.id} · {displayDate(flag.latestAt)}</small></td><td>{flag.count}</td><td>{durationText(flag.connectedSeconds)}</td><td><StatusLabel>{flag.severity}</StatusLabel></td><td><StatusLabel>{flag.status}</StatusLabel></td><td><Button size="small" variant="secondary" onClick={event => { event.stopPropagation(); onOpen(flag); }}>View evidence</Button></td></tr>)}</DataTable></div><ScrollFade progress={fade.progress} className="call-recordings-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
       {!canReview && rows.length ? <p className="call-table-note call-unregistered-note">You can view evidence in this role. Review status changes are available to authorized reviewers.</p> : null}
     </section>
     <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={() => { setSearch(""); setDateFrom(""); setDateTo(""); setEmployee("All employees"); setSeverity("All severity"); }} description="Filter flags by search, date, owner and severity." resultCount={rows.length}><div className="call-filter-panel-fields"><Input className="call-filter-wide" label="Search flagged activity" aria-label="Search flagged activity" placeholder="Name, number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="bg-background-primary-default text-text-primary ring-1 ring-border-button-default" /><DateRangeFilter className="call-filter-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} /><Select label="Employee" selectedKey={employee} onSelectionChange={key => setEmployee(String(key))}><SelectItem id="All employees">All employees</SelectItem>{[...new Set(flags.map(flag => flag.employeeName))].map(name => <SelectItem key={name} id={name}>{name}</SelectItem>)}</Select><Select label="Severity" selectedKey={severity} onSelectionChange={key => setSeverity(String(key))}>{["All severity", "High", "Medium", "Low"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></div></CallFilterDrawer>
@@ -631,7 +635,7 @@ function FlagsPage({ flags, canReview, onOpen }: { flags: CallingFlag[]; canRevi
 
 function VoicemailPage({ calls, onOpen }: { calls: CallRecord[]; onOpen: (call: CallRecord) => void }) {
   const rows = calls.filter(call => call.status === "Voicemail suspected" || call.status === "Initiated" || call.status === "Ringing" || call.status === "Failed");
-  return <><PageHeading title="Voicemail & automated calls" description="Uncertain outcomes from the available call metadata." /><div className="call-recording-notice"><Icon name="phone" /><div><strong>Voicemail detection is not connected</strong><p>No selected provider supplies verified human-versus-voicemail detection. “Voicemail suspected” is a sample indicator only and is excluded from connected conversation duration.</p></div></div><section className="fin-panel"><DataTable headers={["Call ID", "Contact", "Employee", "Status", "Started", "Captured duration", "Detection source", "Actions"]} empty={!rows.length}>{rows.map(call => <tr key={call.id}><td>{call.id}</td><td>{call.contactName ?? call.phone}</td><td>{call.employeeName}</td><td><StatusLabel>{call.status}</StatusLabel></td><td>{displayDate(call.startedAt)}</td><td>{call.durationSeconds ? durationText(call.durationSeconds) : "—"}</td><td>Sample metadata · not provider verified</td><td><Button variant="secondary" size="small" onClick={() => onOpen(call)}>Details</Button></td></tr>)}</DataTable></section></>;
+  return <><PageHeading title="Voicemail & automated calls" description="Uncertain outcomes from the available call metadata." /><div className="call-recording-notice"><Icon name="phone" /><div><strong>Voicemail detection is not connected</strong><p>No selected provider supplies verified human-versus-voicemail detection. “Voicemail suspected” is a sample indicator only and is excluded from connected conversation duration.</p></div></div><section className="fin-panel call-voicemail-panel"><DataTable headers={["Call ID", "Contact", "Employee", "Status", "Started", "Captured duration", "Detection source", "Actions"]} empty={!rows.length}>{rows.map(call => <tr key={call.id}><td>{call.id}</td><td><span className="call-customer-cell"><Avatar size="md" personName={call.contactName ?? "Unknown person"} alt="" /><span className="call-customer-text"><strong>{call.contactName ?? call.phone}</strong></span></span></td><td><span className="call-table-subpeople"><span><Avatar size="sm" personName={call.employeeName} alt="" />{call.employeeName}</span></span></td><td><StatusLabel>{call.status}</StatusLabel></td><td>{displayDate(call.startedAt)}</td><td>{call.durationSeconds ? durationText(call.durationSeconds) : "—"}</td><td>Sample metadata · not provider verified</td><td><Button variant="secondary" size="small" onClick={() => onOpen(call)}>Details</Button></td></tr>)}</DataTable></section></>;
 }
 
 function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: CallingFlag[]; onOpen: (call: CallRecord) => void }) {
@@ -646,7 +650,6 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
   const [callCountFilter, setCallCountFilter] = useState("Any call count");
   const [talkTimeFilter, setTalkTimeFilter] = useState("Any talk time");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [overviewOpen, setOverviewOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<string | null>(null);
   const [callTab, setCallTab] = useState("All calls");
   const callsFade = useScrollFade();
@@ -671,49 +674,32 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
   });
   const rows = selectedEmployee ? filteredCalls.filter(call => call.employeeName === selectedEmployee) : [];
   const callRows = rows.filter(call => callTab === "Outgoing" ? call.direction === "Outgoing" : callTab === "Incoming" ? call.direction === "Incoming" : callTab === "Connected" ? connected(call) : callTab === "Missed" ? call.status === "Missed" : callTab === "Callbacks" ? callbackRequired(call) : true).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  const overviewCalls = selectedEmployee ? rows : filteredCalls;
-  const overviewConnectedCalls = overviewCalls.filter(connected);
   const tabs = ["All calls", "Outgoing", "Incoming", "Connected", "Missed", "Callbacks"];
   const filterCount = [Boolean(search.trim()), Boolean(dateFrom || dateTo), direction !== "All directions", status !== "All statuses", employeeFilter !== "All employees", callbackFilter !== "Any callback status", openFlagFilter !== "Any flag status", callCountFilter !== "Any call count", talkTimeFilter !== "Any talk time"].filter(Boolean).length;
   const resetFilters = () => { setSearch(""); setDateFrom(""); setDateTo(""); setDirection("All directions"); setStatus("All statuses"); setEmployeeFilter("All employees"); setCallbackFilter("Any callback status"); setOpenFlagFilter("Any flag status"); setCallCountFilter("Any call count"); setTalkTimeFilter("Any talk time"); };
   const selectEmployee = (name: string) => { setSelectedEmployee(name); setCallTab("All calls"); };
   const filtersControl = <Button variant="secondary" iconOnly aria-label="Team call filters" title="Filters" leadingIcon={RiFilter3Line} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}>{filterCount ? <span className="call-filter-count">{filterCount}</span> : null}</Button>;
-  const headingActions = <div className="call-module-heading-actions">
-    <Button variant="secondary" iconOnly leadingIcon={RiBarChart2Line} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-pressed={overviewOpen} onClick={() => setOverviewOpen(open => !open)} />{filtersControl}
-  </div>;
+  const headingActions = <div className="call-module-heading-actions">{filtersControl}</div>;
   return <div className="call-team-page">
-    {selectedEmployee ? <div className="fin-page-heading call-team-employee-heading"><div><div className="call-team-employee-title"><Button variant="secondary" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to team calling" title="Back to team calling" onClick={() => setSelectedEmployee(null)} /><h2>{selectedEmployee} · Calls</h2></div><p>Review this employee’s calling activity and outcomes.</p></div><div className="fin-heading-actions">{headingActions}</div></div> : <PageHeading title="Team calling" description="Compare employee call activity, outcomes and follow-up work." actions={headingActions} />}
-    {overviewOpen && !selectedEmployee ? <div className="call-activity-metrics" aria-label="Team call summary">
-      <div><span><Icon name="phone" />Total calls</span><strong>{fmtNumber(overviewCalls.length)}</strong><small>{fmtNumber(overviewCalls.filter(call => call.direction === "Outgoing").length)} out · {fmtNumber(overviewCalls.filter(call => call.direction === "Incoming").length)} in</small></div>
-      <div><span><Icon name="check" />Connected calls</span><strong>{fmtNumber(overviewConnectedCalls.length)}</strong><small>connection recorded</small></div>
-      <div><span><Icon name="clock" />Connected talk time</span><strong>{talkTimeText(overviewConnectedCalls.reduce((sum, call) => sum + call.durationSeconds, 0))}</strong></div>
-      <div><span><Icon name="phone" />Callbacks required</span><strong>{fmtNumber(overviewCalls.filter(callbackRequired).length)}</strong><small>from missed calls</small></div>
-    </div> : null}
+    {selectedEmployee ? <div className="fin-page-heading call-team-employee-heading"><div><div className="call-team-employee-title"><Button variant="secondary" iconOnly leadingIcon={RiArrowLeftLine} aria-label="Back to team calling" title="Back to team calling" onClick={() => setSelectedEmployee(null)} /><h2>{selectedEmployee} · Calls</h2></div><p>Review this employee’s calling activity and outcomes.</p></div><div className="fin-heading-actions">{headingActions}<CallingSectionSelect /></div></div> : <PageHeading title="Team calling" description="Compare employee call activity, outcomes and follow-up work." actions={headingActions} />}
     {!selectedEmployee ? <section className="fin-panel call-team-performance">
-      <div className="fin-panel-heading call-team-performance-heading"><div><h3>Employee performance</h3></div></div>
       <DataTable headers={["Employee", "Calls", "Connected", "Talk time", "Missed", "Callbacks due", "Open flags", "Latest call", "Actions"]} empty={!employees.length}>{employees.map(name => {
         const employeeCalls = filteredCalls.filter(call => call.employeeName === name);
         const connectedCount = employeeCalls.filter(connected).length;
         const missedCount = employeeCalls.filter(call => call.status === "Missed").length;
         const openFlags = flags.filter(flag => flag.employeeName === name && flag.status !== "Resolved" && flag.status !== "Dismissed").length;
         const latest = [...employeeCalls].sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
-        return <tr key={name} className={`call-team-employee-row ${selectedEmployee === name ? "is-selected" : ""}`} tabIndex={0} onClick={() => selectEmployee(name)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectEmployee(name); } }}><td><span className="call-team-employee"><span className="call-team-avatar" aria-hidden="true">{customerInitials(name)}</span><span><strong>{name}</strong><small>{employeeCalls[0]?.team ?? "—"}</small></span></span></td><td><strong>{employeeCalls.length}</strong><small className="call-subcell">{employeeCalls.filter(call => call.direction === "Outgoing").length} out · {employeeCalls.filter(call => call.direction === "Incoming").length} in</small></td><td>{connectedCount}</td><td>{durationText(employeeCalls.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0))}</td><td>{missedCount}</td><td>{employeeCalls.filter(callbackRequired).length}</td><td>{openFlags}</td><td>{latest ? <span className="call-team-latest"><strong>{new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(latest.startedAt))}</strong><small>{latest.contactName ?? "Unknown number"}</small></span> : "—"}</td><td><Button size="small" variant="secondary" leadingIcon={RiListOrdered} onClick={event => { event.stopPropagation(); selectEmployee(name); }}>View calls</Button></td></tr>;
+        return <tr key={name} className={`call-team-employee-row ${selectedEmployee === name ? "is-selected" : ""}`} tabIndex={0} onClick={() => selectEmployee(name)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectEmployee(name); } }}><td><span className="call-team-employee"><Avatar size="md" personName={name} alt="" /><span><strong>{name}</strong><small>{employeeCalls[0]?.team ?? "—"}</small></span></span></td><td><strong>{employeeCalls.length}</strong><small className="call-subcell">{employeeCalls.filter(call => call.direction === "Outgoing").length} out · {employeeCalls.filter(call => call.direction === "Incoming").length} in</small></td><td>{connectedCount}</td><td>{durationText(employeeCalls.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0))}</td><td>{missedCount}</td><td>{employeeCalls.filter(callbackRequired).length}</td><td>{openFlags}</td><td>{latest ? <span className="call-team-latest"><strong>{new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(latest.startedAt))}</strong><small>{latest.contactName ?? "Unknown number"}</small></span> : "—"}</td><td><Button size="small" variant="secondary" leadingIcon={RiListOrdered} onClick={event => { event.stopPropagation(); selectEmployee(name); }}>View calls</Button></td></tr>;
       })}</DataTable>
     </section> : <>
     <section className="fin-panel call-team-calls-panel">
       <div className="call-team-calls-sticky-header">
         <div className="call-team-tab-row"><div className="call-activity-tabs" role="tablist" aria-label="Filter employee calls by type">{tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={callTab === tab} className={callTab === tab ? "is-active" : ""} onClick={() => setCallTab(tab)}><span>{tab}</span><small>{fmtNumber(rows.filter(call => tab === "Outgoing" ? call.direction === "Outgoing" : tab === "Incoming" ? call.direction === "Incoming" : tab === "Connected" ? connected(call) : tab === "Missed" ? call.status === "Missed" : tab === "Callbacks" ? callbackRequired(call) : true).length)}</small></button>)}</div></div>
       </div>
-      {overviewOpen ? <div className="call-activity-metrics" aria-label="Team call summary">
-        <div><span><Icon name="phone" />Total calls</span><strong>{fmtNumber(overviewCalls.length)}</strong><small>{fmtNumber(overviewCalls.filter(call => call.direction === "Outgoing").length)} out · {fmtNumber(overviewCalls.filter(call => call.direction === "Incoming").length)} in</small></div>
-        <div><span><Icon name="check" />Connected calls</span><strong>{fmtNumber(overviewConnectedCalls.length)}</strong><small>connection recorded</small></div>
-        <div><span><Icon name="clock" />Connected talk time</span><strong>{talkTimeText(overviewConnectedCalls.reduce((sum, call) => sum + call.durationSeconds, 0))}</strong></div>
-        <div><span><Icon name="phone" />Callbacks required</span><strong>{fmtNumber(overviewCalls.filter(callbackRequired).length)}</strong><small>from missed calls</small></div>
-      </div> : null}
-      <div className="call-team-table-scroll-region"><div className="call-team-table-scroll" onScroll={callsFade.onScroll}><DataTable headers={["Customer / phone number", "Direction", "Employee", "Started", "Talk time", "Call status", "Recording"]} empty={!callRows.length}>{callRows.map(call => <tr key={call.id} className="call-activity-row" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-customer-cell"><span className="call-customer-avatar" aria-hidden="true">{customerInitials(call.contactName)}</span><span className="call-customer-text"><strong>{call.contactName ?? "Unknown number"}</strong><small dir="ltr">{call.phone}</small></span></span></td><td>{call.direction === "Outgoing" ? <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowRightUpLine /></span>Outgoing</span> : <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowLeftDownLine /></span>Incoming</span>}</td><td>{call.employeeName}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><span className="call-recording-cell"><Icon name="phone" />{recordingStatusLabel(call.recording)}</span></td></tr>)}</DataTable></div><ScrollFade progress={callsFade.progress} className="call-team-table-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
+      <div className="call-team-table-scroll-region"><div className="call-team-table-scroll" onScroll={callsFade.onScroll}><DataTable headers={["Customer / phone number", "Direction", "Employee", "Started", "Talk time", "Call status", "Recording"]} empty={!callRows.length}>{callRows.map(call => <tr key={call.id} className="call-activity-row" tabIndex={0} onClick={() => onOpen(call)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(call); } }}><td><span className="call-customer-cell"><Avatar size="md" personName={call.contactName ?? "Unknown person"} alt="" /><span className="call-customer-text"><strong>{call.contactName ?? "Unknown number"}</strong><small dir="ltr">{call.phone}</small></span></span></td><td>{call.direction === "Outgoing" ? <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowRightUpLine /></span>Outgoing</span> : <span className="call-direction"><span className="call-direction-icon" aria-hidden="true"><RiPhoneLine /><RiArrowLeftDownLine /></span>Incoming</span>}</td><td>{call.employeeName}</td><td>{displayDate(call.startedAt)}</td><td>{connected(call) ? durationText(call.durationSeconds) : "—"}</td><td><StatusLabel>{call.status}</StatusLabel></td><td><span className="call-recording-cell"><Icon name="phone" />{recordingStatusLabel(call.recording)}</span></td></tr>)}</DataTable></div><ScrollFade progress={callsFade.progress} className="call-team-table-scroll-fade" surfaceClassName="from-background-primary-default" /></div>
     </section>
     </>}
-    <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Filter the employee performance columns and call details." resultCount={employees.length}><div className="call-filter-panel-fields">
+    <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={resetFilters} description="Filter employees and call details." resultCount={employees.length}><div className="call-filter-panel-fields">
       <Input className="call-filter-wide" aria-label="Search team calling" label="Search" placeholder="Employee, customer, number or call ID" leadingIcon={RiSearchLine} value={search} onChange={setSearch} fieldClassName="border border-border-button-default bg-background-primary-default text-text-primary" />
       <DateRangeFilter className="call-filter-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
       <Select label="Employee" selectedKey={employeeFilter} onSelectionChange={key => setEmployeeFilter(String(key))}><SelectItem id="All employees">All employees</SelectItem>{[...new Set(calls.map(call => call.employeeName))].sort().map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
@@ -727,139 +713,135 @@ function TeamPage({ calls, flags, onOpen }: { calls: CallRecord[]; flags: Callin
   </div>;
 }
 
-function ReportsPage({ calls, flags, canExport }: { calls: CallRecord[]; flags: CallingFlag[]; canExport: boolean }) {
-  const [reportTab, setReportTab] = useState("My calling report");
-  const [overviewOpen, setOverviewOpen] = useState(false);
+function ReportsPage({ calls, flags }: { calls: CallRecord[]; flags: CallingFlag[] }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<"xlsx" | "csv" | "pdf">("xlsx");
-  const [exportedColumnIds, setExportedColumnIds] = useState<string[]>([]);
-  const [employee, setEmployee] = useState("All employees");
-  const [team, setTeam] = useState("All teams");
-  const [status, setStatus] = useState("All statuses");
-  const [direction, setDirection] = useState("All directions");
-  const [numberMatch, setNumberMatch] = useState("All numbers");
-  const [recording, setRecording] = useState("All recordings");
-  const [query, setQuery] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const employees = ["All employees", ...new Set(calls.map(call => call.employeeName))];
-  const teams = ["All teams", ...new Set(calls.map(call => call.team))];
-  const reportCalls = calls.filter(call =>
-    (!query.trim() || [call.id, call.phone, call.contactName, call.employeeName, call.opportunityId].some(value => value?.toLowerCase().includes(query.trim().toLowerCase()))) &&
-    (employee === "All employees" || call.employeeName === employee) &&
-    (team === "All teams" || call.team === team) &&
-    (status === "All statuses" || call.status === status) &&
-    (direction === "All directions" || call.direction === direction) &&
-    (numberMatch === "All numbers" || (numberMatch === "Registered" ? Boolean(call.contactId) : !call.contactId)) &&
-    (recording === "All recordings" || (recording === "Not recorded" ? call.recording === "Unavailable" || call.recording === "Not captured" : call.recording === recording)) &&
-    (!fromDate || call.startedAt.slice(0, 10) >= fromDate) &&
-    (!toDate || call.startedAt.slice(0, 10) <= toDate)
-  );
-  const reportEmployees = [...new Set(reportCalls.map(call => call.employeeName))];
-  const reportFlags = flags.filter(flag => reportEmployees.includes(flag.employeeName) && (!fromDate || flag.latestAt.slice(0, 10) >= fromDate) && (!toDate || flag.latestAt.slice(0, 10) <= toDate));
-  const incomingSeconds = reportCalls.filter(call => call.direction === "Incoming" && connected(call)).reduce((sum, call) => sum + call.durationSeconds, 0);
-  const outgoingSeconds = reportCalls.filter(call => call.direction === "Outgoing" && connected(call)).reduce((sum, call) => sum + call.durationSeconds, 0);
-  const activeFilterCount = [Boolean(query.trim()), employee !== "All employees", team !== "All teams", status !== "All statuses", direction !== "All directions", numberMatch !== "All numbers", recording !== "All recordings", Boolean(fromDate || toDate)].filter(Boolean).length;
-  const clearFilters = () => {
-    setEmployee("All employees"); setTeam("All teams"); setStatus("All statuses"); setDirection("All directions");
-    setNumberMatch("All numbers"); setRecording("All recordings"); setFromDate(""); setToDate(""); setQuery("");
+  const [exportRange, setExportRange] = useState("All dates");
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+  const reportFade = useScrollFade();
+  const employees = [...new Set([...salesUsers.map(user => user.name), ...calls.map(call => call.employeeName)])]
+    .sort((a, b) => a.localeCompare(b));
+  const inDateRange = (value: string) => {
+    if (exportRange === "All dates") return true;
+    const date = new Date(value);
+    const now = new Date();
+    if (exportRange === "Today") return date.toDateString() === now.toDateString();
+    if (exportRange === "This month") return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+    const days = exportRange === "Last 7 days" ? 7 : 30;
+    return date.getTime() >= now.getTime() - days * 24 * 60 * 60 * 1000 && date.getTime() <= now.getTime();
   };
-  const reportFields = <div className="call-filter-panel-fields">
-    <Input label="Search calls" placeholder="Call ID, number, contact…" value={query} onChange={setQuery} />
-    <DateRangeFilter className="call-filter-wide" startDate={fromDate} endDate={toDate} onChange={(from, to) => { setFromDate(from); setToDate(to); }} />
-    <Select label="Direction" selectedKey={direction} onSelectionChange={key => setDirection(String(key))}>{["All directions", "Incoming", "Outgoing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-    <Select label="Status" selectedKey={status} onSelectionChange={key => setStatus(String(key))}>{["All statuses", "Connected", "Completed", "Missed", "Rejected", "Busy", "Failed", "Voicemail suspected", "Initiated", "Ringing"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-    <Select label="Employee" selectedKey={employee} onSelectionChange={key => setEmployee(String(key))}>{employees.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-    <Select label="Team" selectedKey={team} onSelectionChange={key => setTeam(String(key))}>{teams.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-    <Select label="Number match" selectedKey={numberMatch} onSelectionChange={key => setNumberMatch(String(key))}>{["All numbers", "Registered", "Unknown"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-    <Select label="Recording status" selectedKey={recording} onSelectionChange={key => setRecording(String(key))}>{["All recordings", "Metadata only", "Upload failed", "Not recorded"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
-  </div>;
-  const dailyRows = [...new Set(reportCalls.map(call => call.startedAt.slice(0, 10)))].sort((a, b) => b.localeCompare(a)).map(date => {
-    const rows = reportCalls.filter(call => call.startedAt.slice(0, 10) === date);
-    return { date, rows, incoming: rows.filter(call => call.direction === "Incoming").length, outgoing: rows.filter(call => call.direction === "Outgoing").length, connected: rows.filter(connected).length, missed: rows.filter(call => call.status === "Missed").length, talk: rows.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0) };
+  const metricsFor = (callRows: CallRecord[], flagRows: CallingFlag[]) => {
+    const talkSeconds = callRows.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0);
+    return [
+      { label: "Outgoing calls", value: String(callRows.filter(call => call.direction === "Outgoing").length) },
+      { label: "Incoming calls", value: String(callRows.filter(call => call.direction === "Incoming").length) },
+      { label: "Connected calls", value: String(callRows.filter(connected).length) },
+      { label: "Missed calls", value: String(callRows.filter(call => call.status === "Missed").length) },
+      { label: "Connected talk time", value: durationText(talkSeconds) },
+      { label: "Open flags", value: String(flagRows.length) },
+    ];
+  };
+  const reportHeaders = ["Employee", "Outgoing calls", "Incoming calls", "Connected calls", "Missed calls", "Connected talk time", "Open flags"];
+  const reportRows = employees.map(name => {
+    const employeeCalls = calls.filter(call => call.employeeName === name);
+    const openFlags = flags.filter(flag => flag.employeeName === name && !["Resolved", "Dismissed"].includes(flag.status));
+    return [name, ...metricsFor(employeeCalls, openFlags).map(metric => metric.value)];
   });
-  const distribution = [
-    { label: "Outgoing calls", value: reportCalls.filter(call => call.direction === "Outgoing").length },
-    { label: "Incoming calls", value: reportCalls.filter(call => call.direction === "Incoming").length },
-    { label: "Connected calls", value: reportCalls.filter(connected).length },
-    { label: "Missed calls", value: reportCalls.filter(call => call.status === "Missed").length },
-    { label: "Unknown numbers", value: reportCalls.filter(call => !call.contactId).length },
-    { label: "Calls with flags", value: reportFlags.reduce((sum, flag) => sum + flag.count, 0) },
-  ];
-  const maxDistribution = Math.max(1, ...distribution.map(item => item.value));
-  const exportRows: Record<string, string | number>[] = reportTab === "My calling report"
-    ? reportEmployees.map(name => {
-      const rows = reportCalls.filter(call => call.employeeName === name);
-      return { Employee: name, Team: rows[0]?.team ?? "—", Incoming: rows.filter(call => call.direction === "Incoming").length, Outgoing: rows.filter(call => call.direction === "Outgoing").length, Connected: rows.filter(connected).length, Missed: rows.filter(call => call.status === "Missed").length, "Talk time": durationText(rows.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0)), Unregistered: rows.filter(call => !call.contactId).length, Flags: flags.filter(flag => flag.employeeName === name && reportFlags.includes(flag)).length };
-    })
-    : reportTab === "Call distribution"
-      ? distribution.map(item => ({ Metric: item.label, Count: item.value, Share: reportCalls.length ? `${Math.round(item.value / reportCalls.length * 100)}%` : "0%" }))
-      : dailyRows.map(day => ({ Date: displayDate(`${day.date}T12:00:00`), Calls: day.rows.length, Incoming: day.incoming, Outgoing: day.outgoing, Connected: day.connected, Missed: day.missed, "Talk time": durationText(day.talk) }));
-  const exportColumns = Object.keys(exportRows[0] ?? {});
-  const selectedExportColumns = exportColumns.filter(column => exportedColumnIds.includes(column));
-  const allExportColumnsSelected = Boolean(exportColumns.length && selectedExportColumns.length === exportColumns.length);
-  function openExport() {
-    if (!canExport) return;
+  const exportCalls = calls.filter(call => inDateRange(call.startedAt));
+  const exportFlags = flags.filter(flag => inDateRange(flag.latestAt) && !["Resolved", "Dismissed"].includes(flag.status));
+  const exportRows = employees.map(name => [
+    name,
+    ...metricsFor(
+      exportCalls.filter(call => call.employeeName === name),
+      exportFlags.filter(flag => flag.employeeName === name),
+    ).map(metric => metric.value),
+  ]);
+  const selectedIndexes = reportHeaders.flatMap((header, index) => selectedColumns.includes(header) ? [index] : []);
+  const allColumnsSelected = selectedColumns.length === reportHeaders.length;
+  const startExport = () => {
     setExportFormat("xlsx");
-    setExportedColumnIds(exportColumns);
+    setExportRange("All dates");
+    setSelectedColumns(reportHeaders);
     setExportOpen(true);
-  }
-  function downloadReportExport() {
-    if (!canExport || !selectedExportColumns.length) return;
-    const headers = selectedExportColumns;
-    const rows = exportRows.map(row => selectedExportColumns.map(column => row[column] ?? ""));
-    const base = `calling-${reportTab.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-    if (exportFormat === "xlsx") downloadXlsx(`${base}.xlsx`, "Calling report", [headers, ...rows]);
-    else if (exportFormat === "csv") {
-      const cell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-      const csv = [headers, ...rows].map(row => row.map(cell).join(",")).join("\r\n");
+  };
+  const downloadReport = () => {
+    if (!selectedIndexes.length || !exportRows.length) return;
+    const headers = selectedIndexes.map(index => reportHeaders[index]);
+    const rows = exportRows.map(row => selectedIndexes.map(index => row[index]));
+    const filename = `calling-report-${exportRange.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    if (exportFormat === "xlsx") {
+      downloadXlsx(`${filename}.xlsx`, "Calling report", [headers, ...rows]);
+    } else if (exportFormat === "csv") {
+      const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
+      const csv = [headers, ...rows].map(values => values.map(cell).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${base}.csv`; anchor.click();
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${filename}.csv`; anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else {
-      downloadReportPdf(`${base}.pdf`, ["Calling report", reportTab, `Date range: ${fromDate || toDate ? `${fromDate || "Any date"} – ${toDate || "Any date"}` : "All dates"}`, "", headers.join(" | "), ...rows.map(row => row.join(" | "))]);
+      downloadReportPdf(`${filename}.pdf`, ["Calling report", `Date range: ${exportRange}`, "", headers.join(" | "), ...rows.map(row => row.join(" | "))]);
     }
     setExportOpen(false);
-  }
+  };
+
   return <div className="call-reports-page">
-    <PageHeading title="Call reports" description="Call volume, outcomes and connected time by employee and team." actions={<>
-      <Button variant="secondary" iconOnly leadingIcon={RiBarChart2Line} aria-label={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} title={overviewOpen ? "Hide overview KPIs" : "Show overview KPIs"} aria-expanded={overviewOpen} aria-controls="call-report-overview" onClick={() => setOverviewOpen(open => !open)} />
-      <Button variant="secondary" iconOnly leadingIcon={RiFilter3Line} aria-label="Report filters" title="Filters" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(true)}>{activeFilterCount ? <span className="call-filter-count">{activeFilterCount}</span> : null}</Button>
-      <Button variant="secondary" leadingIcon={RiDownloadLine} disabled={!canExport} onClick={openExport}>Export</Button>
-    </>} />
-    <CallFilterDrawer isOpen={filtersOpen} onClose={() => setFiltersOpen(false)} onClear={clearFilters} description="Choose the calls, teams and dates included in this report." resultCount={reportCalls.length}>{reportFields}</CallFilterDrawer>
+    <PageHeading
+      title="Call reports"
+      description="Review calling activity by employee."
+      actions={<Button variant="secondary" leadingIcon={RiDownloadLine} onClick={startExport}>Export</Button>}
+    />
+    <section className="fin-panel call-report-summary-panel">
+      <div className="call-report-table-region">
+        <div className="call-report-table-scroll" onScroll={reportFade.onScroll}>
+          <DataTable headers={reportHeaders} empty={!reportRows.length}>
+            {reportRows.map((row, rowIndex) => <tr key={employees[rowIndex]}>{row.map((value, columnIndex) => <td key={reportHeaders[columnIndex]}>{columnIndex ? <strong>{value}</strong> : value}</td>)}</tr>)}
+          </DataTable>
+        </div>
+        <ScrollFade progress={reportFade.progress} className="call-report-table-scroll-fade" surfaceClassName="from-background-primary-default" />
+      </div>
+    </section>
     <Modal isOpen={exportOpen} onOpenChange={setExportOpen} size="lg" className="call-export-modal">
-      <ModalHeader className="call-export-header" title="Export report" description={`Calling reports · ${reportTab} · ${fromDate || toDate ? `${fromDate || "Any date"} – ${toDate || "Any date"}` : "All dates"}`} />
+      <ModalHeader className="call-export-header" title="Export report" description={`Calling report · All employees · ${exportRange}`} />
       <ModalBody className="call-export-body">
         <section className="call-export-formats"><h3>File format</h3><div role="radiogroup" aria-label="File format">{(["xlsx", "csv", "pdf"] as const).map(format => <button key={format} type="button" role="radio" aria-checked={exportFormat === format} className={exportFormat === format ? "is-selected" : ""} onClick={() => setExportFormat(format)}><RiDownloadLine aria-hidden="true" /><span><strong>{format === "xlsx" ? "Excel" : format.toUpperCase()}</strong><small>.{format}</small></span></button>)}</div></section>
-        <section className="call-export-summary"><strong>{exportRows.length} matching records</strong><p>All matching report rows will be included, with only the columns you select.</p><DateRangeFilter startDate={fromDate} endDate={toDate} onChange={(from, to) => { setFromDate(from); setToDate(to); }} /></section>
-        <section className="call-export-columns"><header><div><h3>Select columns</h3><p>{selectedExportColumns.length} of {exportColumns.length} selected</p></div><Checkbox isSelected={allExportColumnsSelected} onChange={checked => setExportedColumnIds(checked ? exportColumns : [])}>Select all</Checkbox></header><div>{exportColumns.map(column => <Checkbox key={column} isSelected={exportedColumnIds.includes(column)} onChange={checked => setExportedColumnIds(previous => checked ? Array.from(new Set([...previous, column])) : previous.filter(id => id !== column))}>{column}</Checkbox>)}</div></section>
+        <section className="call-export-summary"><strong>{employees.length} employees · {exportCalls.length} calls</strong><p>All employees’ call measures for the selected date range will be included.</p><Select label="Date range" selectedKey={exportRange} onSelectionChange={key => setExportRange(String(key))}>{["All dates", "Today", "Last 7 days", "Last 30 days", "This month"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select></section>
+        <section className="call-export-columns"><header><div><h3>Select columns</h3><p>{selectedIndexes.length} of {reportHeaders.length} selected</p></div><Checkbox isSelected={allColumnsSelected} onChange={checked => setSelectedColumns(checked ? reportHeaders : [])}>Select all</Checkbox></header><div>{reportHeaders.map(column => <Checkbox key={column} isSelected={selectedColumns.includes(column)} onChange={checked => setSelectedColumns(previous => checked ? [...new Set([...previous, column])] : previous.filter(item => item !== column))}>{column}</Checkbox>)}</div></section>
       </ModalBody>
-      <ModalFooter className="call-export-footer"><span>{exportRows.length} records · {selectedExportColumns.length} columns</span><div><Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button><Button leadingIcon={RiDownloadLine} onClick={downloadReportExport} disabled={!selectedExportColumns.length}>{`Download ${exportFormat.toUpperCase()}`}</Button></div></ModalFooter>
+      <ModalFooter className="call-export-footer"><span>{exportRows.length} employees · {selectedIndexes.length} columns</span><div><Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button><Button leadingIcon={RiDownloadLine} onClick={downloadReport} disabled={!selectedIndexes.length || !exportRows.length}>{`Download ${exportFormat.toUpperCase()}`}</Button></div></ModalFooter>
     </Modal>
-    {overviewOpen ? <div className="call-report-metrics" id="call-report-overview"><MetricCards items={[
-      { label: "Total calls", value: String(reportCalls.length) },
-      { label: "Connected calls", value: String(reportCalls.filter(connected).length) },
-      { label: "Missed / rejected / failed", value: String(reportCalls.filter(call => ["Missed", "Rejected", "Failed"].includes(call.status)).length) },
-      { label: "Total talk time", value: durationText(incomingSeconds + outgoingSeconds) },
-    ]} /></div> : null}
-    <div className="call-activity-tabs call-report-tabs" role="tablist" aria-label="Report views">{["My calling report", "Call distribution", "Daily trends"].map(tab => <button key={tab} type="button" role="tab" aria-selected={reportTab === tab} className={reportTab === tab ? "is-active" : ""} onClick={() => setReportTab(tab)}>{tab}</button>)}</div>
-    {reportTab === "My calling report" ? <>
-      <section className="fin-panel call-report-summary-panel"><div className="fin-panel-heading"><div><h3>Employee activity</h3><p>{reportEmployees.length} employees in the current filters</p></div><span className="call-report-chip">{reportCalls.length} calls</span></div><DataTable headers={["Employee", "Team", "Incoming", "Outgoing", "Connected", "Missed", "Talk time", "Unregistered", "Flags"]} empty={!reportEmployees.length}>{reportEmployees.map(name => { const rows = reportCalls.filter(call => call.employeeName === name); return <tr key={name}><td>{name}</td><td>{rows[0]?.team ?? "—"}</td><td>{rows.filter(call => call.direction === "Incoming").length}</td><td>{rows.filter(call => call.direction === "Outgoing").length}</td><td>{rows.filter(connected).length}</td><td>{rows.filter(call => call.status === "Missed").length}</td><td>{durationText(rows.filter(connected).reduce((sum, call) => sum + call.durationSeconds, 0))}</td><td>{rows.filter(call => !call.contactId).length}</td><td>{flags.filter(flag => flag.employeeName === name && reportFlags.includes(flag)).length}</td></tr>; })}</DataTable></section>
-      <section className="fin-panel call-report-summary-panel"><div className="fin-panel-heading"><div><h3>Calling report</h3><p>Measures for the current selection</p></div></div><DataTable headers={["Measure", "Value", "Basis"]}>{[
-        ["Outgoing calls", String(reportCalls.filter(call => call.direction === "Outgoing").length), "Captured outgoing activity"],
-        ["Incoming calls", String(reportCalls.filter(call => call.direction === "Incoming").length), "Captured incoming activity"],
-        ["Connected calls", String(reportCalls.filter(connected).length), "Connected or completed call records"],
-        ["Missed calls", String(reportCalls.filter(call => call.status === "Missed").length), "Calls marked missed"],
-        ["Connected talk time", durationText(incomingSeconds + outgoingSeconds), "Connected duration only"],
-        ["Open flags", String(reportFlags.filter(flag => !["Resolved", "Dismissed"].includes(flag.status)).length), "Flags in the selected employee and date scope"],
-      ].map(([measure, value, basis]) => <tr key={measure}><td>{measure}</td><td><strong>{value}</strong></td><td>{basis}</td></tr>)}</DataTable></section>
-    </> : null}
-    {reportTab === "Call distribution" ? <section className="fin-panel call-report-summary-panel"><div className="fin-panel-heading"><div><h3>Call distribution</h3><p>Compare call volume across the current selection.</p></div></div><div className="call-report-distribution">{distribution.map(item => <div className="call-report-distribution-row" key={item.label}><div><span>{item.label}</span><strong>{item.value}</strong></div><div className="call-report-bar" aria-label={`${item.label}: ${item.value}`}><span style={{ width: `${Math.round(item.value / maxDistribution * 100)}%` }} /></div></div>)}</div></section> : null}
-    {reportTab === "Daily trends" ? <section className="fin-panel call-report-summary-panel"><div className="fin-panel-heading"><div><h3>Daily trends</h3><p>Call activity by sample date.</p></div></div><DataTable headers={["Date", "Calls", "Incoming", "Outgoing", "Connected", "Missed", "Talk time"]} empty={!dailyRows.length}>{dailyRows.map(day => <tr key={day.date}><td>{displayDate(`${day.date}T12:00:00`)}</td><td>{day.rows.length}</td><td>{day.incoming}</td><td>{day.outgoing}</td><td>{day.connected}</td><td>{day.missed}</td><td>{durationText(day.talk)}</td></tr>)}</DataTable></section> : null}
-    <p className="call-table-note call-report-note">Reports use the same captured call history and active filters.</p>
   </div>;
+}
+
+function downloadReportPdf(filename: string, lines: string[]) {
+  const wrapped = lines.flatMap(line => {
+    const words = line.replace(/[^\x20-\x7E]/g, "?").split(/\s+/);
+    const output: string[] = [];
+    let currentLine = "";
+    for (const word of words) {
+      if (currentLine && `${currentLine} ${word}`.length > 92) { output.push(currentLine); currentLine = word; }
+      else currentLine = currentLine ? `${currentLine} ${word}` : word;
+    }
+    if (currentLine) output.push(currentLine);
+    return output;
+  });
+  const stream = ["BT", "/F1 10 Tf", "42 800 Td", "14 TL", ...wrapped.map((line, index) => `${index ? "T* " : ""}(${line.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)")}) Tj`), "ET"].join("\n");
+  const streamLength = new TextEncoder().encode(stream).length;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${streamLength} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((object, index) => { offsets.push(new TextEncoder().encode(pdf).length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xrefOffset = new TextEncoder().encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach(offset => { pdf += `${String(offset).padStart(10, "0")} 00000 n \n`; });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function SettingsPage({ state, onChange }: { state: CallingState; onChange: (patch: Partial<CallingSettings>) => void }) {
@@ -991,7 +973,6 @@ function CallDetailPanel({ call: initialCall, calls, autoPlay = false, onClose }
     setPlayRecordingOnOpen(false);
   }, [call.id, playRecordingOnOpen, sampleAudioForCallId, sampleAudioUrl, tab]);
   const contactName = call.contactName ?? "Unknown number";
-  const initials = contactName.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase();
   const contact = initialEnquiries.find(item => item.id === call.contactId);
   const relatedCalls = calls.filter(item => call.contactId ? item.contactId === call.contactId : item.phone === call.phone).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const openRecording = (item: CallRecord) => {
@@ -1014,7 +995,7 @@ function CallDetailPanel({ call: initialCall, calls, autoPlay = false, onClose }
     <button className="call-drawer-backdrop" type="button" aria-label="Close call details" onClick={onClose} />
     <section className="fin-invoice-sidepanel call-detail-panel" role="dialog" aria-modal="true" aria-label={`Call details ${call.id}`}>
       <header className="call-detail-panel-header"><div><span>CALLING ACTIVITY</span><strong>{call.id}</strong></div><CloseButton aria-label="Close call details" onClick={onClose} /></header>
-      <div className="call-detail-contact"><span className="call-detail-avatar" aria-hidden="true">{initials || "?"}</span><div><strong>{contactName}</strong><span dir="ltr">{call.phone}</span></div><StatusLabel>{call.status}</StatusLabel></div>
+      <div className="call-detail-contact"><Avatar size="md" personName={contactName} alt="" /><div><strong>{contactName}</strong><span dir="ltr">{call.phone}</span></div><StatusLabel>{call.status}</StatusLabel></div>
       <div className="call-detail-tabs" role="tablist" aria-label="Call detail sections">{["Call details", "CRM timeline", "Recording"].map(item => <button key={item} type="button" role="tab" aria-selected={tab === item} className={tab === item ? "is-active" : ""} onClick={() => setTab(item)}>{item}</button>)}</div>
       <div className="call-detail-panel-body">
         {tab === "Call details" ? <>
@@ -1092,10 +1073,10 @@ function FlagEvidencePanel({ flag, calls, onClose, onSave, canReview, onOpenCall
     <section className="fin-invoice-sidepanel call-detail-panel call-flag-evidence-panel" role="dialog" aria-modal="true" aria-label={`Flag evidence ${flag.id}`}>
       <header className="call-detail-panel-header"><div><span>FLAG EVIDENCE</span><strong>{flag.id}</strong></div><CloseButton aria-label="Close flag evidence" onClick={onClose} /></header>
       <div className="call-detail-panel-body call-flag-evidence-body">
-        <div className="call-detail-contact"><span className="call-detail-avatar" aria-hidden="true">{customerInitials(flag.contactName)}</span><div><strong>{flag.contactName ?? "Unregistered number"}</strong><span dir="ltr">{flag.phone}</span></div><StatusLabel>{flag.status}</StatusLabel></div>
+        <div className="call-detail-contact"><Avatar size="md" personName={flag.contactName ?? "Unknown person"} alt="" /><div><strong>{flag.contactName ?? "Unregistered number"}</strong><span dir="ltr">{flag.phone}</span></div><StatusLabel>{flag.status}</StatusLabel></div>
         <section className="call-detail-subsection"><h3>Why this was flagged</h3><div className="call-flag-summary"><strong>{flag.reason}</strong><span>{flag.employeeName} · {flag.severity} severity</span><span>{flag.count} linked calls · {durationText(flag.connectedSeconds)} connected</span><span>First seen {displayDate(flag.firstAt)}</span><span>Latest activity {displayDate(flag.latestAt)}</span></div></section>
         <section className="call-detail-subsection"><h3>Related call evidence</h3>{relatedCalls.length ? <div className="call-flag-evidence-list">{relatedCalls.map(call => <article key={call.id}><div className="call-flag-evidence-card-heading"><div><strong>{call.direction} call · {call.contactName ?? "Unregistered number"}</strong><span>{displayCallDate(call.startedAt)} · {call.employeeName}</span></div><StatusLabel>{call.status}</StatusLabel></div><div className="call-flag-evidence-meta"><span>{call.id}</span><span>{connected(call) ? durationText(call.durationSeconds) : "No connected time"}</span></div><Button variant="ghost" size="small" onClick={() => onOpenCall(call)}>Open call details</Button></article>)}</div> : <p className="call-table-note">No linked calls are available in the current view. The flag summary and original reason are still available above.</p>}</section>
-        <section className="call-detail-subsection"><h3>Review</h3><Select label="Review status" selectedKey={status} onSelectionChange={key => setStatus(String(key) as CallingFlagStatus)} isDisabled={!canReview}>{(["Detected", "Under Review", "Investigating", "Resolved", "Dismissed"] as CallingFlagStatus[]).map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Textarea label="Investigation remarks" value={remarks} onChange={setRemarks} rows={3} placeholder="Record the evidence or review findings" isDisabled={!canReview} />{!canReview ? <p className="call-table-note">Review status changes are available to authorized reviewers.</p> : null}</section>
+        <section className="call-detail-subsection"><h3>Review</h3><Select label="Review status" selectedKey={status} onSelectionChange={key => setStatus(String(key) as CallingFlagStatus)} isDisabled={!canReview}>{(["Detected", "Under Review", "Investigating", "Resolved", "Dismissed"] as CallingFlagStatus[]).map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select><Textarea className="call-investigation-remarks" label="Investigation remarks" value={remarks} onChange={setRemarks} rows={3} placeholder="Record the evidence or review findings" isDisabled={!canReview} />{!canReview ? <p className="call-table-note">Review status changes are available to authorized reviewers.</p> : null}</section>
       </div>
       <footer className="call-detail-panel-footer"><Button variant="secondary" onClick={onClose}>Close</Button><Button disabled={!canReview} onClick={() => onSave(status, remarks)}>Save review</Button></footer>
     </section>

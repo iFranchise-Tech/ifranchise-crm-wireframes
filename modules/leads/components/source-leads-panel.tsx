@@ -8,16 +8,12 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SelectItem } from "@/components/base/select/select";
-import { portraitFor } from "@/modules/users-roles/portrait";
+import { cx } from "@/utils/cx";
 import type { Category, SourceLead } from "../types";
 import { LeadSelect } from "./lead-fields";
 
 const pageSize = 6;
 const statusColor: Record<SourceLead["status"], ChipColor> = { New: "purple", "In Progress": "yellow", Qualified: "lime", Converted: "blue" };
-
-function initials(name: string) {
-  return (name.trim()[0] ?? "").toUpperCase();
-}
 
 function firstName(name: string) {
   return name.split(" ").filter(Boolean)[0] ?? name;
@@ -59,6 +55,8 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
   });
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages);
+  const firstPage = Math.max(1, Math.min(current - 1, pages - 2));
+  const pageNumbers = Array.from({ length: Math.min(pages, 3) }, (_, index) => firstPage + index);
   const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
   const start = filtered.length ? (current - 1) * pageSize + 1 : 0;
   const converted = scoped.filter(row => row.status === "Converted").length;
@@ -119,7 +117,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                 <th>Contact</th>
                 <th>Investment</th>
                 <th>Owner</th>
-                <th>Status</th>
+                <th className="ld-status-heading">Status</th>
                 <th>Last Activity</th>
               </tr>
             </thead>
@@ -129,7 +127,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                   <td onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${row.name}`} checked={picked.has(row.id)} onChange={() => setPicked(currentSet => { const next = new Set(currentSet); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; })} /></td>
                   <td>
                     <span className="ld-source-person">
-                      <Avatar size="sm" initials={initials(row.name)} alt="" className="ld-initials" />
+                      <Avatar size="sm" personName={row.name} alt="" />
                       <span><strong>{row.name}</strong><em>{row.code}</em></span>
                     </span>
                   </td>
@@ -137,11 +135,11 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                   <td>{row.investment}</td>
                   <td>
                     <span className="ld-source-person">
-                      <Avatar size="sm" src={portraitFor(row.owner)} initials={initials(row.owner)} alt="" />
+                      <Avatar size="sm" personName={row.owner} alt="" />
                       <strong>{firstName(row.owner)}</strong>
                     </span>
                   </td>
-                  <td><Chip variant="caption" color={statusColor[row.status]} className="ld-pill rounded-full px-2">{row.status}</Chip></td>
+                  <td className="ld-status-cell"><Chip variant="caption" color={statusColor[row.status]} className={cx("ld-pill rounded-full px-2", row.status === "New" ? "ld-pill-status-new" : row.status === "In Progress" ? "ld-pill-status-progress" : row.status === "Qualified" ? "ld-pill-status-qualified" : "ld-pill-status-converted")}>{row.status}</Chip></td>
                   <td className="ld-source-when"><strong>{row.when}</strong><em>{row.note}</em></td>
                 </tr>
               ))}
@@ -153,8 +151,8 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
           <span>Showing {start}–{Math.min(current * pageSize, filtered.length)} of {filtered.length} leads</span>
           <div>
             <button type="button" aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)}><RiArrowLeftSLine /></button>
-            {Array.from({ length: pages }, (_, index) => (
-              <button key={index} type="button" aria-current={current === index + 1 ? "page" : undefined} onClick={() => setPage(index + 1)}>{index + 1}</button>
+            {pageNumbers.map(number => (
+              <button key={number} type="button" aria-current={current === number ? "page" : undefined} onClick={() => setPage(number)}>{number}</button>
             ))}
             <button type="button" aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)}><RiArrowRightSLine /></button>
           </div>

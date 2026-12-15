@@ -1,6 +1,7 @@
 html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflow: hidden; }
 .review-shell.assignment-shell { position: fixed; inset: 0; width: 100%; height: 100dvh; max-height: none; overflow: hidden; }
-.review-shell.assignment-shell .review-workspace { grid-template-columns: minmax(0, 1fr); height: 100%; max-height: 100%; overflow: hidden; }
+.review-shell.assignment-shell .review-workspace { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; max-height: 100%; overflow: hidden; }
+.review-shell.assignment-shell .review-toolbar { display: none; }
 .review-shell.assignment-shell .review-workspace > :last-child { min-height: 0; overflow: hidden; }
 .assignment-nav .review-overview-link { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 9px; border: 0; border-radius: 9px; background: transparent; padding: 0 12px; color: var(--color-text-secondary); font: inherit; font-size: 15px; font-weight: 550; text-align: start; cursor: pointer; }
 .assignment-nav .review-overview-link > svg { width: 19px; height: 19px; color: var(--color-foreground-icon-tertiary); }
@@ -63,7 +64,8 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-record-table .assignment-column-stage { min-width: 145px; }
 .assignment-record-table .assignment-column-created { min-width: 130px; }
 .assignment-record-table th:last-child, .assignment-record-table td:last-child { width: 100px; text-align: end; }
-.assignment-opportunity, .assignment-history-id, .assignment-history-date { display: grid; min-width: 0; gap: 3px; }
+.assignment-opportunity { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.assignment-history-id, .assignment-history-date { display: grid; min-width: 0; gap: 3px; }
 .assignment-opportunity strong, .assignment-history-id strong { overflow: hidden; color: var(--color-text-primary); font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .assignment-opportunity small, .assignment-history-id small, .assignment-history-date small { color: var(--color-text-tertiary); font-size: 9px; }
 .assignment-source, .assignment-category { display: inline-flex; max-width: 100%; align-items: center; overflow: hidden; border-radius: 999px; background: var(--color-accent-50); padding: 4px 8px; color: var(--color-accent-700); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
@@ -77,7 +79,7 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-owner small { color: var(--color-text-tertiary); font-size: 8px; }
 .assignment-stage-pill { gap: 4px; border-radius: 999px; padding-inline: 8px; white-space: nowrap; }
 .assignment-created { color: var(--color-text-secondary); font-size: 9px; white-space: nowrap; }
-.assignment-empty-state { display: grid; min-height: 160px; place-items: center; color: var(--color-text-tertiary); font-size: 11px; }
+.assignment-empty-state { position: absolute; z-index: 1; inset-block: 48px 0; inset-inline: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; background: var(--color-background-primary-default); text-align: center; }
 .assignment-pager { display: flex; min-height: 42px; flex: none; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--color-separator-border); padding: 5px 12px; color: var(--color-text-secondary); font-size: 9px; }
 .assignment-pager > div { display: flex; align-items: center; gap: 8px; }
 .assignment-pager button { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--color-border-button-default); border-radius: 7px; background: var(--color-background-primary-default); color: var(--color-text-primary); cursor: pointer; }
@@ -156,37 +158,37 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 }
 
 /* Match the readable scale used in Lead Management while keeping the assignment view compact. */
-.assignment-brand strong { font-size: 22px; }
-.assignment-brand span { font-size: 12px; }
-.assignment-side-link { min-height: 44px; font-size: 15px; }
-.assignment-side-link svg { width: 19px; height: 19px; }
-.assignment-account strong { font-size: 14px; }
-.assignment-account small { font-size: 12px; }
-.assignment-page-header { min-height: 92px; }
-.assignment-title-icon { width: 48px; height: 48px; }
-.assignment-title-icon svg { width: 24px; height: 24px; }
-.assignment-title-copy h1 { font-size: 26px; }
-.assignment-title-copy p { font-size: 14px; }
-.assignment-header-meta > span:not(.assignment-user-avatar) { font-size: 12px; }
-.assignment-header-meta strong { font-size: 15px; }
-.assignment-user-avatar { width: 40px; height: 40px; font-size: 13px; }
-.assignment-tabs > button[role="tab"] { font-size: 15px; }
-.assignment-bulk-row { min-height: 48px; }
-.assignment-bulk-row > span { font-size: 13px; }
-.assignment-record-table th, .assignment-history-table th { height: 48px; font-size: 13px; }
-.assignment-record-table td, .assignment-history-table td { height: 64px; font-size: 13px; }
+.assignment-brand strong { font-size: 20px; }
+.assignment-brand span { font-size: 11px; }
+.assignment-side-link { min-height: 42px; font-size: 13px; font-weight: 500; }
+.assignment-side-link svg { width: 18px; height: 18px; }
+.assignment-account strong { font-size: 12px; font-weight: 550; }
+.assignment-account small { font-size: 11px; }
+.assignment-page-header { min-height: 82px; }
+.assignment-title-icon { width: 42px; height: 42px; }
+.assignment-title-icon svg { width: 21px; height: 21px; }
+.assignment-title-copy h1 { font-size: 22px; font-weight: 600; }
+.assignment-title-copy p { font-size: 12px; }
+.assignment-header-meta > span:not(.assignment-user-avatar) { font-size: 11px; }
+.assignment-header-meta strong { font-size: 13px; font-weight: 550; }
+.assignment-user-avatar { width: 36px; height: 36px; font-size: 11px; }
+.assignment-tabs > button[role="tab"] { font-size: 13px; font-weight: 500; }
+.assignment-bulk-row { min-height: 42px; }
+.assignment-bulk-row > span { font-size: 11px; }
+.assignment-record-table th, .assignment-history-table th { height: 42px; font-size: 11px; font-weight: 550; }
+.assignment-record-table td { height: 44px; font-size: 12px; }
+.assignment-history-table td { height: 56px; font-size: 12px; }
 .assignment-record-table th:last-child, .assignment-record-table td:last-child { width: auto; text-align: start; }
-.assignment-opportunity strong, .assignment-history-id strong { font-size: 15px; }
-.assignment-opportunity small, .assignment-history-id small, .assignment-history-date small { font-size: 12px; }
-.assignment-source, .assignment-category { padding: 5px 10px; font-size: 12px; }
+.assignment-opportunity strong, .assignment-history-id strong { font-size: 13px; font-weight: 550; }
+.assignment-opportunity small, .assignment-history-id small, .assignment-history-date small { font-size: 11px; }
+.assignment-source, .assignment-category { padding: 4px 8px; font-size: 11px; }
 .assignment-owner > span:first-child { width: 34px; height: 34px; font-size: 11px; }
-.assignment-owner strong { font-size: 13px; }
-.assignment-owner small { font-size: 11px; }
-.assignment-stage-pill { font-size: 13px; }
-.assignment-created { font-size: 12px; }
-.assignment-empty-state { font-size: 14px; }
-.assignment-pager { min-height: 50px; font-size: 12px; }
-.assignment-pager button { width: 32px; height: 32px; }
+.assignment-owner strong { font-size: 12px; font-weight: 500; }
+.assignment-owner small { font-size: 10px; }
+.assignment-stage-pill { font-size: 11px; }
+.assignment-created { font-size: 11px; }
+.assignment-pager { min-height: 44px; font-size: 11px; }
+.assignment-pager button { width: 29px; height: 29px; }
 
 .assignment-confirm-dialog { gap: 10px; padding-block: 18px; }
 .assignment-confirm-dialog > div:first-child { padding-inline: 24px; }
@@ -237,9 +239,9 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-assignee-select { width: 100%; min-width: 0; margin-top: 0; }
 .assignment-assignee-trigger { min-height: 44px; height: auto; padding-inline: 14px; text-align: start; }
 .assignment-assignee-trigger [data-slot="select-value"], .assignment-assignee-trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-record-table th.assignment-column-owner { text-align: start; }
 .assignment-record-table th.assignment-centered-header { text-align: center; }
 .assignment-record-table td.assignment-centered-cell { text-align: center; }
-.assignment-record-table .assignment-centered-cell .assignment-owner { justify-content: center; }
 .assignment-option-menu [role="option"] { white-space: nowrap; }
 
 .assignee-field .group { min-width: 0; }
@@ -450,7 +452,7 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-history-date strong { color: var(--color-text-primary); font-size: 13px; font-weight: 550; white-space: nowrap; }
 .assignment-history-date small { color: var(--color-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; text-transform: uppercase; white-space: nowrap; }
 
-/* Desktop assignment dialogs stay centered and size to their content. */
+/* Assignment panel layout and scroll behavior. */
 .assignment-drawer-overlay {
   align-items: center !important;
   justify-content: center !important;
@@ -501,18 +503,84 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
   .assignment-drawer-panel .assignment-audit-preview > span:nth-child(6) { grid-column: span 1; }
   .assignment-drawer-panel .assignment-audit-preview > span:nth-child(4) { grid-column: 1 / -1; }
 }
+
+/* Assignment details open as a right-side workspace panel. */
+.assignment-drawer-overlay {
+  align-items: stretch !important;
+  justify-content: flex-end !important;
+  padding: 0 !important;
+}
+.assignment-drawer-container {
+  width: min(660px, 100vw) !important;
+  max-width: none !important;
+  height: 100dvh;
+  max-height: 100dvh !important;
+  margin-inline-start: auto;
+}
+.assignment-drawer-panel {
+  width: 100%;
+  height: 100dvh;
+  max-width: none !important;
+  max-height: 100dvh;
+  border-radius: 0;
+  border-start-start-radius: 24px;
+  border-end-start-radius: 24px;
+  padding-block: 16px;
+}
+.assignment-drawer-panel .assignment-confirm-body {
+  min-height: 0;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+.assignment-person-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-accent-50);
+  color: var(--color-accent-700);
+}
+.assignment-person-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.assignment-person-avatar-xs { width: 20px; height: 20px; }
+.assignment-person-avatar-sm { width: 24px; height: 24px; }
+.assignment-person-avatar-md { width: 32px; height: 32px; }
+.assignment-person-avatar-lg { width: 36px; height: 36px; }
+.assignment-owner > .assignment-person-avatar { width: 27px; height: 27px; }
+@media (max-width: 700px) {
+  .assignment-drawer-container { width: 100vw !important; }
+  .assignment-drawer-panel { border-radius: 0; padding-block: 14px; }
+}
 .assignment-history-table th.assignment-history-column-previousOwner,
 .assignment-history-table th.assignment-history-column-newOwner,
 .assignment-history-table th.assignment-history-column-dateTime { text-align: start; }
+.assignment-history-table { min-width: 100% !important; width: 100%; table-layout: fixed; }
+.assignment-history-table td { height: 52px; }
+.assignment-history-table th.assignment-history-column-opportunity,
+.assignment-history-table td.assignment-history-column-opportunity { width: 22%; }
+.assignment-history-table th.assignment-history-column-assignmentType,
+.assignment-history-table td.assignment-history-column-assignmentType { width: 18%; }
+.assignment-history-table th.assignment-history-column-previousOwner,
+.assignment-history-table td.assignment-history-column-previousOwner,
+.assignment-history-table th.assignment-history-column-newOwner,
+.assignment-history-table td.assignment-history-column-newOwner { width: 22%; min-width: 0; }
+.assignment-history-table th.assignment-history-column-dateTime,
+.assignment-history-table td.assignment-history-column-dateTime { width: 16%; min-width: 0; }
+.assignment-history-table tbody tr { cursor: pointer; }
+.assignment-history-table tbody tr:focus-visible { outline: 2px solid var(--color-border-focus-ring); outline-offset: -2px; }
+.assignment-history-opportunity { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; text-align: start; }
+.assignment-history-opportunity strong { min-width: 0; overflow: hidden; color: var(--color-text-primary); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-history-table tbody tr:hover .assignment-history-opportunity strong { color: var(--color-accent-700); }
+.assignment-history-opportunity-missing { color: var(--color-text-secondary); }
+.assignment-drawer-panel .assignment-validation-message { margin: 4px 0 0; color: var(--color-text-error-primary); font-size: 12px; line-height: 1.4; }
 
-.assignment-view-toolbar { display: flex; min-width: 0; flex: none; align-items: stretch; gap: 12px; border-bottom: 1px solid var(--color-separator-border); }
-.assignment-view-toolbar .assignment-tabs { min-width: 0; flex: 1; border-bottom: 0; }
-.assignment-view-actions { display: flex; flex: none; align-items: center; gap: 8px; padding-bottom: 6px; }
+.assignment-view-toolbar { display: flex; min-width: 0; flex: none; align-items: center; gap: 12px; }
+.assignment-view-title { flex: none; margin: 0; color: var(--color-text-primary); font-size: 20px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; }
+.assignment-view-search { width: 100%; min-width: 200px; max-width: 420px; flex: 1 1 260px; align-self: center; margin-inline-start: clamp(20px, 4vw, 64px); }
+.assignment-view-actions { display: flex; flex: none; align-items: center; gap: 8px; margin-inline-start: auto; }
 .assignment-view-actions > button { min-width: 40px; min-height: 40px; }
-.assignment-overview { display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.assignment-overview > div { display: flex; min-width: 0; flex-direction: column; gap: 6px; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); padding: 14px 16px; }
-.assignment-overview > div > span { overflow: hidden; color: var(--color-text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.assignment-overview > div > strong { color: var(--color-text-primary); font-size: 22px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.assignment-view-actions > .assignment-favourites-list-button { min-width: max-content; white-space: nowrap; }
+.assignment-view-select { width: 190px; flex: none; }
 
 
 /* The available workspace width follows the main sidebar, not the viewport. */
@@ -533,17 +601,21 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 .assignment-record-table .assignment-column-favourite { width: 48px; min-width: 48px; padding-inline: 8px; text-align: center; }
 .assignment-record-table .assignment-column-favourite > svg, .assignment-record-table .assignment-column-favourite > button { margin-inline: auto; }
 .assignment-table-panel .assignment-favourite-button[aria-pressed="true"],
-.assignment-table-panel .assignment-favourites-list-button[aria-pressed="false"] { color: var(--color-cta-primary); background: color-mix(in srgb, var(--color-cta-primary) 10%, var(--color-background-primary-default)); }
+.assignment-view-actions .assignment-favourites-list-button[aria-pressed="false"] { color: var(--color-cta-primary); background: color-mix(in srgb, var(--color-cta-primary) 10%, var(--color-background-primary-default)); }
 .assignment-table-panel .assignment-favourite-button:hover { color: var(--color-cta-primary); }
 @container assignment-workspace (max-width: 1100px) {
   .assignment-toolbar-action-label { display: none; }
   .assignment-toolbar-actions > button { padding-inline: 8px; }
 }
 @container assignment-workspace (max-width: 760px) {
-  .assignment-view-toolbar { gap: 8px; }
-  .assignment-view-actions { gap: 4px; padding-bottom: 4px; }
+  .assignment-view-toolbar { flex-wrap: wrap; gap: 8px; }
+  .assignment-view-title { flex: none; }
+  .assignment-view-search { max-width: none; margin-inline-start: 0; }
+  .assignment-view-actions { width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .assignment-view-select { width: 190px; }
+  .assignment-view-actions { gap: 4px; }
   .assignment-view-actions > button { min-width: 36px; min-height: 36px; }
-  .assignment-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .assignment-view-actions > .assignment-favourites-list-button { padding-inline: 8px; }
   .assignment-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .assignment-toolbar > .assignment-search-field,
   .assignment-toolbar > .assignment-toolbar-actions,

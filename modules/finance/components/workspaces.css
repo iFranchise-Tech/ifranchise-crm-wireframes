@@ -25,6 +25,7 @@
 .fin-table { width: 100%; min-width: 760px; border-collapse: collapse; color: var(--color-text-primary); font-size: 13px; }
 .fin-table th { position: sticky; z-index: 1; inset-block-start: 0; padding: 11px 14px; border-bottom: 1px solid var(--color-separator-border); background: var(--color-background-secondary-default); color: var(--color-text-secondary); font-size: 12px; font-weight: 550; text-align: start; white-space: nowrap; }
 .fin-table td { padding: 11px 14px; border-bottom: 1px solid var(--color-separator-border); vertical-align: middle; }
+.fin-table th, .fin-table td { border-inline: 0; }
 .fin-table tbody tr:last-child td { border-bottom: 1px solid var(--color-separator-border); }
 .fin-table tbody tr.mis-record-clickable { position: relative; cursor: pointer; }
 .fin-table tbody tr.mis-record-clickable:hover td { background: var(--color-background-primary-hover); }
@@ -38,7 +39,7 @@
 .mis-record-pagination button:focus-visible { outline: 2px solid var(--color-border-focus-ring); outline-offset: 2px; }
 .mis-record-pagination button:disabled { cursor: default; opacity: .45; }
 .mis-record-pagination [aria-live] { min-width: 74px; text-align: center; }
-.fin-table-cell-frozen { position: sticky; inset-inline-start: var(--fin-sticky-offset, 0px); z-index: 2; background: var(--color-background-primary-default); box-shadow: inset -1px 0 var(--color-separator-border), 6px 0 10px color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
+.fin-table-cell-frozen { position: sticky; inset-inline-start: var(--fin-sticky-offset, 0px); z-index: 2; background: var(--color-background-primary-default); box-shadow: none; }
 .fin-table th.fin-table-cell-frozen { z-index: 4; background: var(--color-background-secondary-default); }
 .fin-table tbody tr:hover td.fin-table-cell-frozen { background: var(--color-background-secondary-default); }
 .fin-table-column-trigger { display: flex; width: 100%; min-height: 24px; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; white-space: nowrap; cursor: pointer; }
@@ -70,10 +71,8 @@
 .fin-empty { padding: 36px !important; color: var(--color-text-secondary); text-align: center; }
 .fin-table-empty-scroll { display: flex; min-height: 220px; align-items: stretch; justify-content: center; }
 .fin-empty-state { display: flex; width: 100%; min-height: 220px; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 11px; padding: 24px; color: var(--color-text-secondary); text-align: center; }
-.fin-empty-state-illustration { display: grid; width: 54px; height: 54px; place-items: center; border: 1px solid var(--color-separator-border); border-radius: 18px; background: var(--color-accent-50); color: var(--color-accent-700); animation: fin-empty-float 2.6s ease-in-out infinite; }
+.fin-empty-state-illustration { display: grid; width: 54px; height: 54px; place-items: center; border: 1px solid var(--color-separator-border); border-radius: 18px; background: var(--color-accent-50); color: var(--color-accent-700); }
 .fin-empty-state-illustration svg { width: 26px; height: 26px; }
-@keyframes fin-empty-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .fin-empty-state-illustration { animation: none; } }
 .fin-toolbar { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--color-separator-border); }
 .fin-toolbar > * { flex: 0 1 210px; }
 .fin-toolbar .fin-search { flex: 1 1 300px; }
@@ -97,7 +96,7 @@
 .fin-invoice-toolbar > [role="group"] { flex: 0 1 190px; }
 .fin-invoice-register-panel .fin-table { min-width: min(1500px, 100%); border-collapse: separate; border-spacing: 0; }
 .fin-invoice-register-panel .fin-table th,
-.fin-invoice-register-panel .fin-table td { border-inline-end: 1px solid var(--color-separator-border); border-bottom: 1px solid var(--color-separator-border); }
+.fin-invoice-register-panel .fin-table td { border-inline: 0; border-bottom: 1px solid var(--color-separator-border); }
 .fin-invoice-register-panel .fin-table tbody tr:last-child td { border-bottom: 1px solid var(--color-separator-border); }
 .fin-invoice-register-panel .fin-table th { padding: 0; }
 .fin-invoice-register-panel .fin-table th:first-child { padding: 11px 14px; }
@@ -266,7 +265,7 @@
 .fin-invoice-register-panel .fin-table th:nth-child(2),
 .fin-invoice-register-panel .fin-table td:nth-child(2) { inset-inline-start: 52px; }
 .fin-invoice-register-panel .fin-table th:nth-child(3),
-.fin-invoice-register-panel .fin-table td:nth-child(3) { inset-inline-start: 104px; border-inline-end: 1px solid var(--color-separator-border); }
+.fin-invoice-register-panel .fin-table td:nth-child(3) { inset-inline-start: 104px; }
 .fin-invoice-register-panel .fin-table th:nth-child(-n+3) { z-index: 4; }
 .fin-invoice-register-panel .fin-table tbody tr:hover td:nth-child(-n+3) { background: var(--color-background-secondary-default); }
 .fin-invoice-register-screen .fin-invoice-controls-row,

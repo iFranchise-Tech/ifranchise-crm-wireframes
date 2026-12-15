@@ -78,11 +78,12 @@ export function parseChipDate(text: string): CalendarDate | null {
   return new CalendarDate(year, month, day);
 }
 
-export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; showToday?: boolean }) {
+export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; showToday?: boolean; showOutsideMonth?: boolean; bookedDates?: readonly string[] }) {
   const { locale } = useLocale();
-  const { date, formattedDate, isSelected, isSelectionStart, isSelectionEnd, isHovered, isFocusVisible, isDisabled, isUnavailable, isToday, isOutsideMonth, isRange, showToday = false } = props;
+  const { date, formattedDate, isSelected, isSelectionStart, isSelectionEnd, isHovered, isFocusVisible, isDisabled, isUnavailable, isToday, isOutsideMonth, isRange, showToday = false, showOutsideMonth = false, bookedDates = [] } = props;
+  const isBooked = bookedDates.includes(date.toString());
 
-  if (isOutsideMonth) {
+  if (isOutsideMonth && !showOutsideMonth) {
     return <div className="size-8" />;
   }
 
@@ -114,7 +115,7 @@ export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; sho
   // square in sync with the fade instead of snapping to square immediately
   // while the color is still visible.
   return (
-    <div className="relative size-8">
+    <div className="relative size-8" data-calendar-selected={isSelected ? "true" : undefined}>
       <span
         aria-hidden
         className={cx(
@@ -127,8 +128,15 @@ export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; sho
         )}
       />
       <div
+        data-calendar-day-visual="true"
         className={cx(
-          "relative flex size-8 items-center justify-center rounded-lg outline-none",
+          "relative flex size-8 items-center justify-center outline-none",
+          isSelected || isHovered ? "rounded-full" : "rounded-lg",
+          isSelected && "mf-calendar-day-selected",
+          !isDisabled && !isUnavailable && "cursor-pointer",
+          (isDisabled || isUnavailable) && "cursor-not-allowed",
+          !isSelected && isHovered && "mf-calendar-day-hovered",
+          isFocusVisible && "mf-calendar-day-focus-visible",
           !isSelected && isHovered && "bg-background-secondary-hover",
           "transition-colors duration-100 ease-out",
           isFocusVisible && "ring-2 ring-inset ring-border-focus-ring",
@@ -136,9 +144,10 @@ export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; sho
       >
         <span
           aria-hidden
+          data-calendar-edge={isEdge ? "true" : undefined}
           className={cx(
             "absolute inset-0 bg-date-range-edge-background transition-[opacity,border-radius] duration-100 ease-out",
-            isSingleDay && "rounded-lg",
+            isSingleDay && "rounded-full",
             isSelectionStart && !isSingleDay && "rounded-s-lg",
             isSelectionEnd && !isSingleDay && "rounded-e-lg",
             isEdge ? "opacity-100" : "opacity-0",
@@ -146,8 +155,10 @@ export function DayCell(props: CalendarCellRenderProps & { isRange: boolean; sho
         />
         <span
           className={cx(
-            "relative text-body-medium text-text-primary",
+            "relative text-body-regular text-text-primary",
+            isOutsideMonth && "text-text-tertiary",
             (isDisabled || isUnavailable) && "text-text-tertiary",
+            isBooked && !isSelected && "text-text-error-primary",
             // Unavailable days (isDateUnavailable) can be focused but not
             // picked, so they read as struck out rather than just faded.
             isUnavailable && "line-through",
@@ -174,6 +185,10 @@ export function MonthPanel({
   bare = false,
   hideHeader = false,
   showToday = false,
+  weekdayStyle,
+  fixedWeeks = false,
+  showOutsideMonth = false,
+  bookedDates = [],
   yearPicker,
 }: {
   offset: number;
@@ -190,6 +205,10 @@ export function MonthPanel({
   hideHeader?: boolean;
   /** Mark today with a dot under its date (the standalone Calendar does). */
   showToday?: boolean;
+  weekdayStyle?: "short" | "narrow";
+  fixedWeeks?: boolean;
+  showOutsideMonth?: boolean;
+  bookedDates?: readonly string[];
   yearPicker?: ReactNode;
 }) {
   const { locale } = useLocale();
@@ -210,6 +229,7 @@ export function MonthPanel({
   const latinWeekdays = /^\p{Script=Latin}/u.test(
     new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(2024, 0, 7)),
   );
+  const calendarWeekdayStyle = weekdayStyle ?? (latinWeekdays ? "short" : "narrow");
 
   return (
     <div className={bare ? "w-[296px] shrink-0" : "w-[326px] shrink-0 rounded-2xl bg-background-primary-default p-[15px] shadow-xs"}>
@@ -226,7 +246,7 @@ export function MonthPanel({
             ) : (
               <span className="size-4" aria-hidden />
             )}
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-2 text-body-medium text-text-primary"><span>{title}</span>{yearPicker}</div>
+            <div className={cx("flex min-w-0 flex-1 items-center justify-center gap-2 text-text-primary", fixedWeeks ? "text-body-regular" : "text-body-medium")}><span>{title}</span>{yearPicker}</div>
             {showNext ? (
               <RACButton
                 slot="next"
@@ -241,24 +261,78 @@ export function MonthPanel({
         )}
         <CalendarGrid
           offset={{ months: offset }}
-          weekdayStyle={latinWeekdays ? "short" : "narrow"}
+          weekdayStyle={calendarWeekdayStyle}
           className="-m-3 self-start border-separate outline-none"
           style={{ borderSpacing: "12px 12px" }}
         >
+          <colgroup aria-hidden="true">
+            {Array.from({ length: 7 }, (_, columnIndex) => <col key={columnIndex} />)}
+          </colgroup>
           <CalendarGridHeader>
             {(day) => (
-              <CalendarHeaderCell className="size-6 pb-0 text-center text-body-medium text-text-secondary">
-                {latinWeekdays ? day.slice(0, 2) : day}
+              <CalendarHeaderCell className={cx("h-6 min-w-0 pb-0 text-center text-text-secondary", fixedWeeks ? "text-body-regular" : "text-body-medium")}>
+                {weekdayStyle === "narrow" ? day.slice(0, 1) : latinWeekdays ? day.slice(0, 2) : day}
               </CalendarHeaderCell>
             )}
           </CalendarGridHeader>
-          <CalendarGridBody>
-            {(date) => (
-              <CalendarCell date={date} className="p-0 outline-none">
-                {(cellProps) => <DayCell {...cellProps} isRange={isRange} showToday={showToday} />}
-              </CalendarCell>
-            )}
-          </CalendarGridBody>
+          {fixedWeeks && state && panelDate ? (
+            <tbody>
+              {Array.from({ length: 6 }, (_, weekIndex) => (
+                <tr key={weekIndex}>
+                  {state.getDatesInWeek(weekIndex, panelDate).map((date, dayIndex) => {
+                    if (!date) return <td key={dayIndex} aria-hidden />;
+                    const isAdjacentMonth = date.year !== panelDate.year || date.month !== panelDate.month;
+                    if (!isAdjacentMonth) {
+                      return (
+                        <CalendarCell key={dayIndex} date={date} className="cursor-pointer p-0 outline-none">
+                          {(cellProps) => <DayCell {...cellProps} isRange={isRange} showToday={showToday} showOutsideMonth={showOutsideMonth} bookedDates={bookedDates} />}
+                        </CalendarCell>
+                      );
+                    }
+
+                    const isBeforeMinimum = state.minValue != null && date.compare(state.minValue) < 0;
+                    const isAfterMaximum = state.maxValue != null && date.compare(state.maxValue) > 0;
+                    const isDisabled = state.isDisabled || isBeforeMinimum || isAfterMaximum || state.isCellUnavailable(date);
+                    const isSelected = state.isSelected(date) && !isDisabled;
+                    const label = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: state.timeZone }).format(date.toDate(state.timeZone));
+                    return (
+                      <td key={dayIndex} className="cursor-pointer p-0 text-center align-middle outline-none" aria-selected={isSelected || undefined}>
+                        <button
+                          type="button"
+                          disabled={isDisabled}
+                          aria-label={label}
+                          aria-pressed={isSelected}
+                          data-calendar-day-visual="true"
+                          data-calendar-selected={isSelected ? "true" : undefined}
+                          className={cx(
+                            "mf-calendar-adjacent-day relative mx-auto flex size-8 items-center justify-center rounded-full text-body-regular text-text-tertiary outline-none transition-colors duration-100 ease-out focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                            !isDisabled && "cursor-pointer hover:bg-background-secondary-hover hover:text-text-primary",
+                            isDisabled && "cursor-not-allowed",
+                            isSelected && "mf-calendar-day-selected",
+                          )}
+                          onClick={() => {
+                            state.selectDate(date);
+                            state.setFocusedDate(date);
+                            state.setFocused(true);
+                          }}
+                        >
+                          {date.day}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          ) : (
+            <CalendarGridBody>
+              {(date) => (
+                <CalendarCell date={date} className="cursor-pointer p-0 outline-none">
+                  {(cellProps) => <DayCell {...cellProps} isRange={isRange} showToday={showToday} bookedDates={bookedDates} />}
+                </CalendarCell>
+              )}
+            </CalendarGridBody>
+          )}
         </CalendarGrid>
       </div>
     </div>

@@ -31,13 +31,19 @@ import { cx } from "@/utils/cx";
 export interface DateCalendarProps<T extends DateValue> extends Omit<AriaCalendarProps<T>, "className" | "children" | "visibleDuration"> {
   /** Mark today with a dot. Default true. */
   showToday?: boolean;
+  /** Weekday heading style. Defaults to the locale's normal calendar style. */
+  weekdayStyle?: "short" | "narrow";
+  /** Render a consistent six-week grid, including adjacent-month dates. */
+  fixedWeeks?: boolean;
+  /** Dates containing bookings, highlighted without disabling other time slots. */
+  bookedDates?: readonly string[];
   className?: string;
 }
 
-export function DateCalendar<T extends DateValue>({ showToday = true, className, ...props }: DateCalendarProps<T>) {
+export function DateCalendar<T extends DateValue>({ showToday = true, weekdayStyle, fixedWeeks = false, bookedDates, className, ...props }: DateCalendarProps<T>) {
   return (
     <AriaCalendar {...props} className={cx("inline-flex outline-none", className)}>
-      <MonthPanel offset={0} showPrev showNext showToday={showToday} />
+      <MonthPanel offset={0} showPrev showNext showToday={showToday} weekdayStyle={weekdayStyle} fixedWeeks={fixedWeeks} showOutsideMonth={fixedWeeks} bookedDates={bookedDates} />
     </AriaCalendar>
   );
 }

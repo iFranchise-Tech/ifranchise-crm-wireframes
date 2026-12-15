@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import type { HTMLAttributes, Ref } from "react";
+import { personPortraitFor } from "./person-icon";
 import { cx, sortCx } from "@/utils/cx";
 
 /**
@@ -31,6 +32,8 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   alt?: string;
   /** Fallback initials, e.g. "M". */
   initials?: string;
+  /** Use the shared gender-based illustrated profile avatar. */
+  personName?: string;
   ref?: Ref<HTMLSpanElement>;
 }
 
@@ -56,17 +59,21 @@ export function Avatar({
   src,
   alt,
   initials,
+  personName,
   className,
   ref,
   ...props
 }: AvatarProps) {
+
   return (
     <span
       ref={ref}
       className={cx(styles.base, styles.size[size], styles.color[color], className)}
       {...props}
     >
-      {src ? (
+      {personName ? (
+        <img src={personPortraitFor(personName)} alt={alt ?? ""} loading="lazy" decoding="async" className="size-full object-cover" />
+      ) : src ? (
         <img
           src={src}
           alt={alt ?? ""}

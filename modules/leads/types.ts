@@ -35,6 +35,7 @@ export type SourceKind = (typeof sourceKinds)[number];
 
 export type Enquiry = {
   id: string;
+  uid?: string;
   category: Category;
   name: string;
   mobile: string;

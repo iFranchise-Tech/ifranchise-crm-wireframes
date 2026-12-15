@@ -12,6 +12,7 @@ const routes = [
   { path: '/demo/workspace', marker: 'workspace-home' },
   ...crmModules.map(module => ({ path: `/library/modules/${module.id}`, marker: 'review-shell' })),
   ...crmModules.map(module => ({ path: `/library/modules/${module.id}?view=overview`, marker: 'module-metrics' })),
+  { path: '/settings/integrations', marker: 'Connection prerequisites' },
   { path: '/library', marker: 'module-grid' },
   { path: '/library/authentication', marker: 'review-shell' },
   { path: '/library/authentication/overview', marker: 'module-metrics' },

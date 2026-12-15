@@ -2,21 +2,23 @@
 
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import {
-  RiAddLine, RiArrowRightLine, RiBarChartBoxLine, RiCalendarLine,
+  RiAddLine, RiArrowLeftSLine, RiArrowRightLine, RiArrowRightSLine, RiCalendarLine,
   RiCheckLine, RiCloseLine, RiCoinsLine, RiDeleteBinLine,
-  RiEditLine, RiFileList3Line, RiFireLine, RiFilter3Line, RiLayoutColumnLine,
-  RiPhoneLine, RiSearchLine, RiStackLine, RiTrophyLine, RiArrowGoBackLine,
+  RiFileList3Line, RiFilter3Line, RiLayoutColumnLine,
+  RiPhoneLine, RiSearchLine, RiStackLine, RiArrowGoBackLine, RiStarFill, RiStarLine,
 } from "@remixicon/react";
 import { IconButton } from "@/components/base/buttons/icon-button";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
+import { SearchField } from "@/components/base/search-field/search-field";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Textarea } from "@/components/base/textarea/textarea";
 import { Icon } from "@/modules/auth/components/icon";
 import { Avatar } from "@/components/base/avatar/avatar";
+import { useLeadFavourites } from "@/modules/leads/lib/use-lead-favourites";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
@@ -29,11 +31,13 @@ import { AdvancedLeadFilters, type LeadAdvancedFilters, type LeadFilterField } f
 import { PipelineManagement } from "./pipeline-management";
 import { PipelineLeadDetail } from "./pipeline-lead-detail";
 import { OpportunityActions, type OpportunityAction } from "./opportunity-actions";
-import { matchesOpportunityFilters, pipelineSummary, prepareOpportunityMove, pipelineStageTransitions, pipelineAdjacentStages, validateOpportunity, type OpportunityDraft } from "../records";
+import { matchesOpportunityFilters, prepareOpportunityMove, pipelineStageTransitions, pipelineAdjacentStages, validateOpportunity, type OpportunityDraft } from "../records";
 import { readFinanceState, applyFinancePaymentSnapshot } from "@/modules/finance/store";
 import { originalSources } from "@/modules/leads/types";
+import { DateRangeFilter, isWithinDateRange } from "@/modules/shared/components/date-range-filter";
 import { cx } from "@/utils/cx";
 import "@/modules/leads/components/leads.css";
+import "./sales-pipeline.css";
 
 type ModalKind = "create" | "edit" | "stage" | "activity" | "payment" | "lost" | "reopen" | "delete" | null;
 type ViewMode = "kanban" | "list";
@@ -70,7 +74,6 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   const dragEndedAt = useRef(0);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropStage, setDropStage] = useState<string | null>(null);
-  const [showOverview, setShowOverview] = useState(false);
   const [undoMove, setUndoMove] = useState<{ before: Opportunity; after: Opportunity } | null>(null);
   const [managingPipeline, setManagingPipeline] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -82,6 +85,7 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   const [columnSort, setColumnSort] = useState<{ id: string; direction: Exclude<ColumnSortDirection, null> } | null>(null);
   const [frozenColumn, setFrozenColumn] = useState<string | null>(null);
   const [profile, setProfile] = useState({ id: "assignment-coordinator", name: "Anitha K" });
+  const { favouriteIds, toggleFavourite } = useLeadFavourites(profile.id);
   useEffect(() => {
     const syncProfile = () => setProfile(readActiveCrmRole());
     syncProfile();
@@ -102,7 +106,14 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   const [activePipelineId, setActivePipelineId] = useState("franchise");
   const [isHydrated, setIsHydrated] = useState(false);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<ViewMode>("kanban");
+  const [view, setView] = useState<ViewMode>("list");
+  const [brandFilter, setBrandFilter] = useState("All brands");
+  const [ownerFilter, setOwnerFilter] = useState("All owners");
+  const [dealValueFilter, setDealValueFilter] = useState("All values");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [targetStage, setTargetStage] = useState("");
@@ -219,7 +230,6 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   const detailOpportunity = opportunities.find(item => item.id === detailId) ?? null;
   const filterFields: LeadFilterField[] = [
     { id: "person", name: "Opportunity name", type: "text" },
-    { id: "enquiryId", name: "Enquiry ID", type: "text" },
     { id: "brand", name: "Brand", type: "select", options: brands },
     { id: "owner", name: "Owner", type: "select", options: owners },
     { id: "stage", name: "Stage", type: "select", options: stages.map(stage => stage.name) },
@@ -229,13 +239,38 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   ];
   const selected = opportunities.find(item => item.id === selectedId) ?? null;
   const activeOpportunities = opportunities.filter(item => item.pipelineId === activePipelineId);
-  const quickFiltered = activeOpportunities.filter(item => `${item.name} ${item.enquiryId} ${item.brand} ${item.owner}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const quickFiltered = activeOpportunities.filter(item => {
+    const searchMatches = `${item.name} ${item.brand} ${item.owner}`.toLowerCase().includes(query.trim().toLowerCase());
+    const valueMatches = dealValueFilter === "All values"
+      || (dealValueFilter === "Under ₹25L" && item.value < 2_500_000)
+      || (dealValueFilter === "₹25L–₹50L" && item.value >= 2_500_000 && item.value < 5_000_000)
+      || (dealValueFilter === "₹50L–₹1Cr" && item.value >= 5_000_000 && item.value < 10_000_000)
+      || (dealValueFilter === "₹1Cr–₹2Cr" && item.value >= 10_000_000 && item.value < 20_000_000)
+      || (dealValueFilter === "₹2Cr+" && item.value >= 20_000_000);
+    return searchMatches
+      && (brandFilter === "All brands" || item.brand === brandFilter)
+      && (ownerFilter === "All owners" || item.owner === ownerFilter)
+      && valueMatches
+      && (!favouritesOnly || favouriteIds.has(item.enquiryId))
+      && isWithinDateRange(item.createdAt, dateFrom, dateTo);
+  });
   const filtered = quickFiltered.filter(item => matchesOpportunityFilters(item, advancedFilters, stages)).sort((a, b) => {
     if (!columnSort) return 0;
     const read = (item: Opportunity) => columnSort.id === "person" ? item.name : columnSort.id === "stage" ? stageName(stages, item.stageId) : String(item[columnSort.id as keyof Opportunity] ?? "");
     return read(a).localeCompare(read(b), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1);
   });
-  const activeFilterCount = (advancedFilters?.rules.length ?? 0) + (query.trim() ? 1 : 0);
+  const activeFilterCount = (advancedFilters?.rules.length ?? 0) + (query.trim() ? 1 : 0)
+    + (brandFilter !== "All brands" ? 1 : 0) + (ownerFilter !== "All owners" ? 1 : 0)
+    + (dealValueFilter !== "All values" ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)
+    + (favouritesOnly ? 1 : 0);
+  const favouriteCount = activeOpportunities.filter(item => favouriteIds.has(item.enquiryId)).length;
+  const pageSize = 20;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
 
   function openDetails(id: string) {
     previousScroll.current = workspaceRef.current?.scrollTop ?? 0;
@@ -256,7 +291,6 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
     else setNotice("This stage is not available directly. Choose an available next stage below.");
   }
 
-  const summary = pipelineSummary(filtered);
   const dragged = opportunities.find(item => item.id === draggedId);
   const availableDropStages = dragged ? pipelineAdjacentStages(dragged.stageId, stages) : [];
 
@@ -409,49 +443,35 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
 
   const title = modal === "create" ? "Add opportunity" : modal === "edit" ? "Edit opportunity" : modal === "stage" ? `Move ${selected?.name ?? "opportunity"}` : modal === "activity" ? selected?.stageId === "rnr" ? "Log RNR call" : selected?.stageId === "new" ? "Log initial contact" : selected?.stageId === "cold" ? "Log brand deck follow-up" : ["manager-meeting", "brand-meeting"].includes(selected?.stageId ?? "") ? "Log meeting activity" : "Log activity" : modal === "payment" ? "Record payment" : modal === "lost" ? "Mark opportunity as Lost" : modal === "reopen" ? "Reopen opportunity" : modal === "delete" ? "Delete opportunity?" : "Opportunity";
 
-  const navigation = <nav className="review-navigation sp-side-nav" aria-label="Sales Pipeline navigation">
-    <Button variant="ghost" className={`w-full justify-start ${!managingPipeline ? "bg-accent-50 text-accent-800 hover:bg-accent-100" : ""}`} leadingIcon={RiStackLine} aria-current={!managingPipeline ? "page" : undefined} onClick={event => { setDetailId(null); setManagingPipeline(false); closeModal(); event.currentTarget.closest("dialog")?.close(); }}>Sales pipeline</Button>
-    <Button variant="ghost" className={`w-full justify-start ${managingPipeline ? "bg-accent-50 text-accent-800 hover:bg-accent-100" : ""}`} leadingIcon={RiEditLine} aria-current={managingPipeline ? "page" : undefined} onClick={event => { event.currentTarget.closest("dialog")?.close(); setDetailId(null); setManagingPipeline(true); closeModal(); }}>Pipeline management</Button>
-  </nav>;
-
-  return <DirectionProvider locale="en-US"><ReviewShell className="sp-shell" moduleName="Sales Pipeline" icon="layers" subtitle="Opportunities, stages & closure" overviewHref="/library/modules/pipeline" title={detailOpportunity ? detailOpportunity.enquiryId : managingPipeline ? "Pipeline management" : view === "list" ? "Pipeline list" : "Pipeline board"} navigation={navigation} moduleDropdown>
+  return <DirectionProvider locale="en-US"><ReviewShell className="sp-shell" moduleName="Sales Pipeline" icon="layers" subtitle="Opportunities, stages & closure" overviewHref="/library/modules/pipeline" title={detailOpportunity ? detailOpportunity.name : managingPipeline ? "Pipeline management" : "Sales Pipeline"} navigation={null} hideSidebarSubtitle>
     <div className="relative min-h-0"><div ref={workspaceRef} className={cx("review-information sp-workspace", detailOpportunity && "sp-detail-workspace")} onScroll={workspaceFade.onScroll}>
     {modal === null && notice ? <div className="sp-toast text-body-2-regular" role="status"><RiCheckLine /><span className="min-w-0 flex-1">{notice}</span>{undoMove && <Button size="small" variant="ghost" leadingIcon={RiArrowGoBackLine} onClick={() => {
       setOpportunities(current => current.map(item => item === undoMove.after ? undoMove.before : item));
       setNotice("");
       setUndoMove(null);
     }}>Undo move</Button>}<IconButton icon={RiCloseLine} aria-label="Dismiss notification" onClick={() => { setNotice(""); setUndoMove(null); }} /></div> : null}
-    {managingPipeline ? <PipelineManagement pipelines={pipelineConfigs} opportunities={opportunities} onSave={savePipeline} onStartEditing={() => { setNotice(""); workspaceRef.current?.scrollTo({ top: 0 }); workspaceFade.reset(); }} onOpenBoard={id => { selectPipeline(id); setView("kanban"); setManagingPipeline(false); setNotice(""); }} /> : detailOpportunity ? <PipelineLeadDetail
+    {managingPipeline ? <PipelineManagement pipelines={pipelineConfigs} opportunities={opportunities} onSave={savePipeline} onStartEditing={() => { setNotice(""); workspaceRef.current?.scrollTo({ top: 0 }); workspaceFade.reset(); }} onOpenBoard={id => { selectPipeline(id); setView("list"); setManagingPipeline(false); setNotice(""); }} /> : detailOpportunity ? <PipelineLeadDetail
       key={detailOpportunity.id} opportunity={detailOpportunity} stages={stages} owners={owners}
       contacts={opportunities.map(item => ({ name: item.name, email: item.email }))}
       actor={profile.name} onBack={() => setDetailId(null)}
       onPatch={patch => patchOpportunity(detailOpportunity.id, patch)}
       onStageChange={requestDetailStage} onDelete={() => begin("delete", detailOpportunity.id)}
     /> : <>
-    {showOverview && <section id="pipeline-overview" aria-label="Pipeline summary" className="flex flex-col gap-2">
-      <p className="text-caption-1-regular text-text-secondary">Overview of opportunities matching your current filters.</p>
-      <div className="sp-kpis">
-        <Metric icon={RiStackLine} label="Active opportunities" value={String(summary.active)} detail="Across open stages" tone="blue" />
-        <Metric icon={RiBarChartBoxLine} label="Pipeline value" value={money(summary.value)} detail="Open opportunity value" tone="purple" />
-        <Metric icon={RiFireLine} label="Hot opportunities" value={String(summary.hot)} detail="Ready for token collection" tone="rose" />
-        <Metric icon={RiCoinsLine} label="Token collected" value={String(summary.token)} detail="Awaiting final close" tone="green" />
-        <Metric icon={RiTrophyLine} label="Won this month" value={String(summary.won)} detail="Closed in the current month" tone="amber" />
-      </div>
-    </section>}
-
     <section className="sp-board-panel">
       <div className="sp-toolbar">
         <div className="sp-toolbar-title">
           <h2>Sales Pipeline</h2>
-          <p>{pipelineName} · {filtered.length} {filtered.length === 1 ? "opportunity" : "opportunities"}</p>
         </div>
+        <SearchField
+          aria-label="Search opportunities"
+          placeholder="Search opportunities and favourites"
+          value={query}
+          onChange={value => { setQuery(value); setPage(1); }}
+          className="sp-global-search"
+        />
         <div className="sp-toolbar-groups">
         <div className="sp-toolbar-actions">
-          <Button iconOnly className="size-10" variant={showOverview ? "primary" : "secondary"} leadingIcon={RiBarChartBoxLine} aria-label="Quick overview" title="Quick overview" aria-expanded={showOverview} aria-controls="pipeline-overview" onClick={() => setShowOverview(value => !value)} />
-          <div className="flex gap-1" role="group" aria-label="Pipeline view">
-            <Button iconOnly variant={view === "kanban" ? "primary" : "secondary"} className="size-10" leadingIcon={RiStackLine} aria-label="Board view" title="Board view" aria-pressed={view === "kanban"} onClick={() => setView("kanban")} />
-            <Button iconOnly variant={view === "list" ? "primary" : "secondary"} className="size-10" leadingIcon={RiFileList3Line} aria-label="List view" title="List view" aria-pressed={view === "list"} onClick={() => setView("list")} />
-          </div>
+          <Button className="sp-favourites-button h-10" leadingIcon={favouritesOnly ? RiStarFill : RiStarLine} variant={favouritesOnly ? "primary" : "secondary"} aria-pressed={favouritesOnly} onClick={() => { setFavouritesOnly(value => !value); setPage(1); }}>Favourites ({favouriteCount})</Button>
           <Button iconOnly className="size-10" leadingIcon={RiFilter3Line} variant={advancedFiltersOpen || activeFilterCount ? "primary" : "secondary"} aria-label="Advanced filters" title={activeFilterCount ? `Advanced filters · ${activeFilterCount} active` : "Advanced filters"} aria-expanded={advancedFiltersOpen} aria-controls="pipeline-advanced-filters" onClick={() => setAdvancedFiltersOpen(open => !open)} />
           <Button iconOnly className="size-10" leadingIcon={RiLayoutColumnLine} variant="secondary" aria-label="Customize columns" title="Customize columns" onClick={() => { setView("list"); setColumnsOpen(true); }} />
           <Button className="h-10" leadingIcon={RiAddLine} onClick={() => begin("create")}>Add opportunity</Button>
@@ -479,23 +499,32 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
             {acceptsDrop && dropStage === stage.id && <div className="sp-drop-hint text-caption-1-semibold" aria-hidden="true">{stage.id === "lost" ? "Drop to add a loss reason" : `Move to ${stage.name}`}</div>}
           </section>;
         })}
-      </div></div></> : <OpportunityList><table className="sp-table" aria-label="Opportunities"><thead><tr>{columnIds.map((id, index) => <th key={id} className={frozenColumn === id ? "sp-frozen-column" : undefined}><ColumnOptions label={opportunityColumns.find(column => column.id === id)?.name ?? id} sort={columnSort?.id === id ? columnSort.direction : null} frozen={frozenColumn === id} canHide={id !== "person"} canMoveLeft={index > 0} canMoveRight={index < columnIds.length - 1} onSort={direction => setColumnSort(direction ? { id, direction } : null)} onToggleFreeze={() => { if (frozenColumn === id) setFrozenColumn(null); else { setFrozenColumn(id); setColumnIds(current => moveColumnToEdge(current, id, "start")); } }} onMoveLeft={() => setColumnIds(current => shiftColumn(current, id, -1))} onMoveRight={() => setColumnIds(current => shiftColumn(current, id, 1))} canMoveToStart={index > 0} canMoveToEnd={index < columnIds.length - 1} onMoveToStart={() => setColumnIds(current => moveColumnToEdge(current, id, "start"))} onMoveToEnd={() => setColumnIds(current => moveColumnToEdge(current, id, "end"))} onHide={() => setColumnIds(current => current.length > 1 && id !== "person" ? current.filter(column => column !== id) : current)} /></th>)}<th aria-label="Actions" /></tr></thead><tbody>{filtered.map(item => <tr key={item.id} className="cursor-pointer hover:bg-background-secondary-hover" onClick={event => { if (!(event.target as HTMLElement).closest("button, a, [role=dialog]")) openDetails(item.id); }}>
+      </div></div></> : <OpportunityList empty={filtered.length === 0} emptyTitle={favouritesOnly ? "No favourite opportunities found" : "No opportunities found"} emptyDetail={favouritesOnly ? "Star an opportunity to save it here." : "Try adjusting your search or filters."}><table className="sp-table" aria-label="Opportunities"><thead><tr><th className="sp-favourite-column" aria-label="Favourite"><RiStarLine aria-hidden="true" /></th>{columnIds.map((id, index) => <th key={id} className={cx(id === "person" && "sp-person-column", frozenColumn === id && "sp-frozen-column")}><ColumnOptions label={opportunityColumns.find(column => column.id === id)?.name ?? id} sort={columnSort?.id === id ? columnSort.direction : null} frozen={frozenColumn === id} canHide={id !== "person"} canMoveLeft={index > 0} canMoveRight={index < columnIds.length - 1} onSort={direction => setColumnSort(direction ? { id, direction } : null)} onToggleFreeze={() => { if (frozenColumn === id) setFrozenColumn(null); else { setFrozenColumn(id); setColumnIds(current => moveColumnToEdge(current, id, "start")); } }} onMoveLeft={() => setColumnIds(current => shiftColumn(current, id, -1))} onMoveRight={() => setColumnIds(current => shiftColumn(current, id, 1))} canMoveToStart={index > 0} canMoveToEnd={index < columnIds.length - 1} onMoveToStart={() => setColumnIds(current => moveColumnToEdge(current, id, "start"))} onMoveToEnd={() => setColumnIds(current => moveColumnToEdge(current, id, "end"))} onHide={() => setColumnIds(current => current.length > 1 && id !== "person" ? current.filter(column => column !== id) : current)} /></th>)}<th aria-label="Actions" /></tr></thead><tbody>{pageRows.map(item => <tr key={item.id} className="cursor-pointer hover:bg-background-secondary-hover" onClick={event => { if (!(event.target as HTMLElement).closest("button, a, [role=dialog]")) openDetails(item.id); }}>
+        <td className="sp-favourite-column"><IconButton size="small" icon={favouriteIds.has(item.enquiryId) ? RiStarFill : RiStarLine} aria-label={`${favouriteIds.has(item.enquiryId) ? "Remove" : "Add"} ${item.name} ${favouriteIds.has(item.enquiryId) ? "from" : "to"} favourites`} aria-pressed={favouriteIds.has(item.enquiryId)} title={favouriteIds.has(item.enquiryId) ? "Remove from favourites" : "Add to favourites"} className="sp-favourite-button border-0 bg-transparent text-foreground-icon-secondary shadow-none" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleFavourite(item.enquiryId); }} /></td>
         {columnIds.map(id => <td key={id} className={frozenColumn === id ? "sp-frozen-column" : undefined}>
-          {id === "person" ? <button className="sp-table-link outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => openDetails(item.id)}><strong>{item.name}</strong><small>{item.enquiryId}</small></button>
-            : id === "stage" ? <Chip variant="caption" color="blue">{stageName(stages, item.stageId)}{item.stageId === "rnr" ? ` · ${item.rnrStep}/8` : ""}</Chip>
+          {id === "person" ? <button className="sp-table-link outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => openDetails(item.id)}><Avatar size="sm" personName={item.name} alt="" /><strong>{item.name}</strong></button>
+            : id === "stage" ? <span className="sp-stage-label">{stageName(stages, item.stageId)}{item.stageId === "rnr" ? ` · ${item.rnrStep}/8` : ""}</span>
             : id === "value" ? money(item.value)
             : id === "created" ? new Date(item.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })
+            : id === "owner" ? <span className="sp-owner-cell"><Avatar size="sm" personName={item.owner} alt="" />{item.owner}</span>
             : item[id as keyof Opportunity] as string}
         </td>)}
         <td className="sp-row-actions"><OpportunityActions name={item.name} isLost={item.stageId === "lost"} onAction={action => handleAction(action, item)} /></td>
-      </tr>)}</tbody></table>{filtered.length === 0 ? <div className="sp-no-results">No opportunities match these filters.</div> : null}</OpportunityList>}
+      </tr>)}</tbody></table></OpportunityList>}
       </div>
-      {advancedFiltersOpen && <AdvancedLeadFilters id="pipeline-advanced-filters" fields={filterFields} scope={columnScope} userId={profile.id} title="Filter opportunities by" description="Build and save a focused pipeline view." recordLabel="opportunities" className="sp-advanced-panel" drawerClassName="sp-filter-drawer" drawerOverlayClassName="sp-filter-overlay" showFieldSearch={false}
-        contextFilters={<div className="flex flex-col gap-2 border-b border-separator-border pb-3"><Input aria-label="Search opportunities" label="Search opportunities" leadingIcon={RiSearchLine} fieldClassName="border border-border-button-default bg-background-primary-default" placeholder="Search name or enquiry ID" value={query} onChange={setQuery} /><Select label="Pipeline" selectedKey={activePipelineId} onSelectionChange={key => selectPipeline(String(key))} triggerClassName="h-10">{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select></div>}
+      {advancedFiltersOpen && <AdvancedLeadFilters id="pipeline-advanced-filters" fields={filterFields} scope={columnScope} userId={profile.id} title="Filters" description="Narrow opportunities by pipeline, brand, owner, value or date." recordLabel="opportunities" className="sp-advanced-panel" drawerClassName="sp-filter-drawer" drawerOverlayClassName="sp-filter-overlay" showFieldSearch={false} showFieldSectionTitle={false} showMatchRow={false} simpleFiltersOnly
+        contextFilters={<div className="ld-filter-context-grid border-b border-separator-border pb-3">
+          <Select label="Pipeline" selectedKey={activePipelineId} onSelectionChange={key => { selectPipeline(String(key)); setPage(1); }} triggerClassName="h-10">{pipelineConfigs.map(item => <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>)}</Select>
+          <Select label="Brand" selectedKey={brandFilter} onSelectionChange={key => { setBrandFilter(String(key)); setPage(1); }} triggerClassName="h-10"><SelectItem id="All brands">All brands</SelectItem>{brands.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+          <Select label="Owner" selectedKey={ownerFilter} onSelectionChange={key => { setOwnerFilter(String(key)); setPage(1); }} triggerClassName="h-10"><SelectItem id="All owners">All owners</SelectItem>{owners.map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+          <Select label="Deal value" selectedKey={dealValueFilter} onSelectionChange={key => { setDealValueFilter(String(key)); setPage(1); }} triggerClassName="h-10">{["All values", "Under ₹25L", "₹25L–₹50L", "₹50L–₹1Cr", "₹1Cr–₹2Cr", "₹2Cr+"].map(item => <SelectItem key={item} id={item}>{item}</SelectItem>)}</Select>
+          <DateRangeFilter className="ld-filter-context-wide" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); setPage(1); }} />
+        </div>}
         initialFilters={advancedFilters} resultCount={filtered.length} activeFilterCount={activeFilterCount}
         countFor={filters => quickFiltered.filter(item => matchesOpportunityFilters(item, filters, stages)).length}
-        onApply={setAdvancedFilters} onClear={() => { setAdvancedFilters(null); setQuery(""); }} onClose={() => setAdvancedFiltersOpen(false)} />}
+        onApply={filters => { setAdvancedFilters(filters); setPage(1); }} onClear={() => { setAdvancedFilters(null); setQuery(""); setBrandFilter("All brands"); setOwnerFilter("All owners"); setDealValueFilter("All values"); setDateFrom(""); setDateTo(""); setFavouritesOnly(false); setPage(1); }} onClose={() => setAdvancedFiltersOpen(false)} />}
       </div>
+      <div className="sp-pager"><span>Showing {filtered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filtered.length)} of {filtered.length} opportunities</span><div><IconButton className="sp-pager-button" icon={RiArrowLeftSLine} aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} /><span>Page {currentPage} of {pageCount}</span><IconButton className="sp-pager-button" icon={RiArrowRightSLine} aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)} /></div></div>
     </section>
     </>}
 
@@ -548,15 +577,15 @@ export function SalesPipelineWorkspace({ opportunityId }: { opportunityId?: stri
   </ReviewShell></DirectionProvider>;
 }
 
-function OpportunityList({ children }: { children: ReactNode }) {
+function OpportunityList({ children, empty = false, emptyTitle = "No opportunities found", emptyDetail = "Try adjusting your search or filters." }: { children: ReactNode; empty?: boolean; emptyTitle?: string; emptyDetail?: string }) {
   const fade = useScrollFade();
-  return <div className="relative flex min-h-0 flex-1 flex-col"><div className="sp-list-wrap" onScroll={fade.onScroll}>{children}</div><ScrollFade progress={fade.progress} className="top-10" surfaceClassName="from-background-primary-default" /></div>;
+  return <div className="relative flex min-h-0 flex-1 flex-col"><div className={cx("sp-list-wrap", empty && "sp-list-wrap-empty")} onScroll={fade.onScroll}>{children}{empty ? <div className="ld-empty-state sp-empty-state flex flex-1 flex-col items-center justify-center gap-1 px-6 py-12 text-center" role="status"><div className="ld-empty-illustration-art" aria-hidden="true"><span className="ld-empty-illustration-ring" /><RiSearchLine /><i /><b /></div><h3 className="text-headline-medium text-text-primary">{emptyTitle}</h3><p className="text-body-regular text-text-secondary">{emptyDetail}</p></div> : null}</div><ScrollFade progress={fade.progress} className="top-10" surfaceClassName="from-background-primary-default" /></div>;
 }
 
 function OpportunityModalPerson({ opportunity }: { opportunity: Opportunity }) {
   return <div className="sp-modal-person">
-    <Avatar size="md" initials={opportunity.name.split(/\s+/).map(word => word[0]).slice(0, 2).join("")} alt="" className="ld-initials" />
-    <div><strong>{opportunity.name}</strong><small>{opportunity.enquiryId}</small></div>
+    <Avatar size="md" personName={opportunity.name} alt="" />
+    <div><strong>{opportunity.name}</strong></div>
   </div>;
 }
 
@@ -587,10 +616,6 @@ function LaneCards({ children }: { children: ReactNode }) {
   return <div className="sp-lane-scroll"><div className="sp-lane-cards" onScroll={fade.onScroll}>{children}</div><ScrollFade progress={fade.progress} surfaceClassName="from-background-secondary-default" /></div>;
 }
 
-function Metric({ icon: IconComponent, label, value, tone }: { icon: typeof RiStackLine; label: string; value: string; detail: string; tone: string }) {
-  return <article className="sp-metric" data-tone={tone}><span><IconComponent /></span><div><small>{label}</small><strong>{value}</strong></div></article>;
-}
-
 function OpportunityCard({ opportunity, stages, stageLabel, isDragging, onDragStart, onDragEnd, onDetails, onAction }: {
   opportunity: Opportunity; stages: PipelineStage[]; stageLabel: string; isDragging: boolean; onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void; onDetails: () => void; onAction: (action: OpportunityAction) => void;
@@ -600,10 +625,10 @@ function OpportunityCard({ opportunity, stages, stageLabel, isDragging, onDragSt
   const daysInStage = Math.max(0, Math.floor((Date.now() - enteredAt.getTime()) / 86400000));
   return <article className={cx("sp-opportunity-card", isDragging && "sp-card-dragging")} aria-label={`${opportunity.name} opportunity`} draggable={canMove} onDragStart={onDragStart} onDragEnd={onDragEnd}>
     <div className="sp-card-top">
-      <button className="sp-card-title" onClick={onDetails} aria-label={`Open lead details for ${opportunity.name}`}><Avatar size="sm" initials={opportunity.name.split(/\s+/).map(word => word[0]).slice(0, 2).join("")} alt="" className="sp-card-avatar ld-initials" /><span className="sp-card-title-copy"><strong>{opportunity.name}</strong><small>{opportunity.enquiryId}</small></span></button>
+      <button className="sp-card-title" onClick={onDetails} aria-label={`Open lead details for ${opportunity.name}`}><Avatar size="sm" personName={opportunity.name} alt="" className="sp-card-avatar" /><span className="sp-card-title-copy"><strong>{opportunity.name}</strong></span></button>
     </div>
     <div className="sp-card-brand"><Icon name="building" />{opportunity.brand}<span>{money(opportunity.value)}</span></div>
-    <div className="sp-card-owner"><span>{opportunity.owner.split(" ").map(word => word[0]).slice(0, 2).join("")}</span>{opportunity.owner.split(" ")[0]} {opportunity.owner.split(" ").at(-1)}</div>
+    <div className="sp-card-owner"><Avatar size="xs" personName={opportunity.owner} alt="" />{opportunity.owner.split(" ")[0]} {opportunity.owner.split(" ").at(-1)}</div>
     <div className="sp-card-meta"><div><span>Last activity</span><strong>{opportunity.lastActivity}</strong></div><div><span>Time in stage</span><strong>{Number.isNaN(daysInStage) ? "—" : daysInStage === 0 ? "Today" : `${daysInStage} ${daysInStage === 1 ? "day" : "days"}`}</strong></div></div>
     {opportunity.stageId === "rnr" ? <div className="sp-rnr-badge">RNR {opportunity.rnrStep ?? 1}/8</div> : null}
     {opportunity.stageId === "token" ? <div className="sp-card-payment">Verified {money(opportunity.verifiedAmount ?? 0)} of {money(opportunity.value)}</div> : null}

@@ -1,9 +1,11 @@
 import type { AuditEvent, CustomerRecord, FollowUp, FollowUpAction, FollowUpDraft, Meeting, MeetingAction, MeetingDraft, MeetingProfile, MeetingsState, ReminderPolicy, ReminderSettings } from "./types.ts";
+import type { CalendarMeetingChangeDTO } from "./integrations/types";
 
 // Explicit review profiles. Production authorization must be enforced by the API.
 export const meetingProfiles: MeetingProfile[] = [
   { id: "ceo", name: "Mohammad Abrar", title: "Superadmin", scope: "organization", members: [], admin: true },
   { id: "sumanth", name: "Gangaram Sumanth Reddy", title: "Superadmin", scope: "organization", members: [], admin: true },
+  { id: "abdul-khader-syed", name: "Abdul Khader Syed", title: "Sales / BDA", scope: "own", members: ["Abdul Khader Syed"] },
   { id: "shakshay", name: "Shakshay Gupta", title: "Sales Manager", scope: "team", members: ["Shakshay Gupta", "Himani Bhargava Tapadiya"] },
   { id: "swetha", name: "Swetha Chintada", title: "Sales Manager", scope: "team", members: ["Swetha Chintada"] },
   { id: "shiwali", name: "Shiwali Singh", title: "Sales Manager", scope: "team", members: ["Shiwali Singh"] },
@@ -91,6 +93,43 @@ export function meetingConflict(meetings: Meeting[], draft: Pick<Meeting, "start
   const start = Date.parse(draft.startAt), end = start + draft.duration * 60_000;
   return meetings.find(item => item.id !== excludedId && ["Pending sync", "Scheduled", "Rescheduled"].includes(item.status) && start < Date.parse(item.startAt) + item.duration * 60_000 && end > Date.parse(item.startAt) && (item.recordId === draft.recordId || item.participants.some(person => draft.participants.includes(person))));
 }
+
+/** Reconcile webhook snapshots into mapped local CRM meetings without touching unrelated records. */
+export function applyCalendarMeetingChanges(state: MeetingsState, changes: CalendarMeetingChangeDTO[]): MeetingsState {
+  if (!changes.length) return state;
+  const byEventId = new Map(changes.map(change => [change.externalEventId, change]));
+  let changed = false;
+  const meetings = state.meetings.map(meeting => {
+    const event = meeting.externalEventId ? byEventId.get(meeting.externalEventId) : undefined;
+    if (!event || Date.parse(event.observedAt) <= Date.parse(meeting.lastSyncedAt ?? "1970-01-01T00:00:00.000Z")) return meeting;
+    const cancelled = event.status === "cancelled";
+    const startAt = event.startAtUtc && Number.isFinite(Date.parse(event.startAtUtc)) ? new Date(event.startAtUtc).toISOString() : meeting.startAt;
+    const endAt = event.endAtUtc && Number.isFinite(Date.parse(event.endAtUtc)) ? Date.parse(event.endAtUtc) : NaN;
+    const duration = Number.isFinite(endAt) && endAt > Date.parse(startAt) ? Math.max(1, Math.round((endAt - Date.parse(startAt)) / 60_000)) : meeting.duration;
+    const nextStatus = cancelled ? "Cancelled" : ["Pending sync", "Rescheduled"].includes(meeting.status) ? "Scheduled" : meeting.status;
+    const action = cancelled ? "Meeting cancelled in Google Calendar" : "Meeting updated in Google Calendar";
+    const detail = cancelled ? "The mapped Google Calendar event was cancelled." : "The mapped Google Calendar event changed; its title, schedule, location and conferencing details were refreshed.";
+    const history: AuditEvent[] = meeting.history.some(item => item.id === `google-calendar:${event.externalEventId}:${event.observedAt}`) ? meeting.history : [{ id: `google-calendar:${event.externalEventId}:${event.observedAt}`, action, at: event.observedAt, actor: "Google Calendar", detail }, ...meeting.history];
+    changed = true;
+    return {
+      ...meeting,
+      title: cancelled ? meeting.title : event.title.trim() || meeting.title,
+      agenda: cancelled ? meeting.agenda : event.description,
+      location: cancelled ? meeting.location : event.location,
+      address: cancelled ? meeting.address : "",
+      startAt: cancelled ? meeting.startAt : startAt,
+      duration: cancelled ? meeting.duration : duration,
+      meetingLink: cancelled ? meeting.meetingLink : event.meetingLink,
+      externalConferenceId: cancelled ? meeting.externalConferenceId : event.externalConferenceId,
+      conferenceProvider: cancelled ? meeting.conferenceProvider : event.meetingLink ? "google_meet" : "none",
+      syncState: "synced" as const,
+      lastSyncedAt: event.observedAt,
+      status: nextStatus,
+      history,
+    };
+  });
+  return changed ? { ...state, meetings } : state;
+}
 export function createMeeting(state: MeetingsState, profile: MeetingProfile, draft: MeetingDraft, now = Date.now()): MeetingsState {
   const record = authorize(state, profile, draft.recordId);
   if (!record.opportunityId || record.opportunityId !== draft.opportunityId) throw new Error("Meetings must be linked to a valid opportunity.");
@@ -105,12 +144,12 @@ export function createMeeting(state: MeetingsState, profile: MeetingProfile, dra
   if (draft.category === "Brand meeting") { required(draft.brandRepresentative, "Brand representative"); if (!emailValid(draft.brandEmail)) throw new Error("Enter the brand representative's valid email."); }
   if (draft.format === "Virtual") {
     if (!emailValid(draft.customerEmail)) throw new Error("Enter a valid customer email for a virtual meeting.");
-    if (!draft.platform || !["Google Meet", "Zoom", "Microsoft Teams"].includes(draft.platform)) throw new Error("Choose a meeting platform.");
-    if (draft.meetLink && !/^https:\/\//i.test(draft.meetLink.trim())) throw new Error("Enter a secure https meeting link, or leave it empty until the platform is connected.");
+    if (draft.platform && !["Google Meet", "Zoom", "Microsoft Teams"].includes(draft.platform)) throw new Error("Choose a meeting platform.");
+    if (draft.meetingLink && !/^https:\/\//i.test(draft.meetingLink.trim())) throw new Error("Enter a secure https meeting link, or leave it empty until the platform is connected.");
   } else if (draft.format === "In person") { required(draft.location, "Location"); required(draft.address, "Complete address"); }
   else throw new Error("Select a meeting format.");
   if (meetingConflict(state.meetings, draft)) throw new Error("The customer or an internal participant already has a CRM meeting at this time. Choose another time.");
-  const item: Meeting = { ...draft, id: `MTG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: "Pending sync", outcome: "", version: 1, createdAt: new Date(now).toISOString(), minutes: [], history: [audit("Meeting created", `${draft.title} · ${displayTime(draft.startAt)} IST · ${draft.duration} minutes · Saved in CRM; Calendar sync and invitations pending.`, profile.name, now)] };
+  const item: Meeting = { ...draft, ...(draft.format === "Virtual" ? { platform: draft.platform ?? "Google Meet" } : {}), meetingLink: draft.meetingLink ?? null, externalEventId: null, externalConferenceId: null, conferenceProvider: draft.format === "Virtual" && draft.addGoogleMeetConference ? "google_meet" : "none", syncState: "pending_sync", lastSyncedAt: null, id: `MTG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: "Pending sync", outcome: "", version: 1, createdAt: new Date(now).toISOString(), minutes: [], history: [audit("Meeting created", `${draft.title} · ${displayTime(draft.startAt)} IST · ${draft.duration} minutes · Saved in CRM; Calendar sync and invitations pending.`, profile.name, now)] };
   return { ...state, meetings: [item, ...state.meetings] };
 }
 export function changeMeeting(state: MeetingsState, profile: MeetingProfile, id: string, action: MeetingAction, now = Date.now()): MeetingsState {
@@ -161,7 +200,7 @@ export function updateReminderSettings(state: MeetingsState, profile: MeetingPro
   }
   const describe = (policy: ReminderPolicy) => `before: ${policy.before.join(", ") || "off"} minutes; at time: ${policy.atTime ? "on" : "off"}; overdue: ${policy.overdueAfter ?? "off"}`;
   const detail = `Follow-ups (${describe(state.settings.followUps)}) → (${describe(settings.followUps)}). Meetings (${describe(state.settings.meetings)}) → (${describe(settings.meetings)}).`;
-  return { ...state, settings: { ...settings, history: [...state.settings.history, audit("Reminder settings updated", detail, profile.name, now)] } };
+  return { ...state, settings: { ...settings, history: [...state.settings.history, audit("Settings updated", detail, profile.name, now)] } };
 }
 export function collectReminders(state: MeetingsState, now = Date.now()): MeetingsState {
   const notifications = [...state.notifications]; const ids = new Set(notifications.map(item => item.id));
