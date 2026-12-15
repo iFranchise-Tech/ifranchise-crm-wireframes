@@ -414,9 +414,9 @@
 .mis-selected-source-pill > button { display: inline-grid; width: 24px; height: 24px; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--color-foreground-icon-secondary); font-size: 18px; line-height: 1; cursor: pointer; }
 .mis-selected-source-pill > button:hover { background: var(--color-background-secondary-hover); color: var(--color-foreground-icon-primary); }
 .mis-selected-source-pill > button:focus-visible { outline: 2px solid var(--color-border-focus-ring); outline-offset: 1px; }
-.mis-access-view .review-workspace { min-height: 0; overflow: hidden; }
-.mis-access-view .review-information { display: flex; min-height: 0; overflow: hidden; padding: 20px 24px; }
-.mis-access-view .fin-content-limit { display: flex; height: 100%; min-height: 0; flex-direction: column; }
+.mis-access-view .review-workspace { display: flex; height: 100dvh; min-height: 0; flex-direction: column; overflow: hidden; }
+.mis-access-view .review-information { display: flex; min-height: 0; flex: 1 1 auto; overflow: hidden; padding: 20px 24px; }
+.mis-access-view .fin-content-limit { display: flex; width: 100%; height: auto; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow: hidden; }
 .mis-access-management { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .mis-access-management > .fin-page-heading { flex: none; margin: 0 0 14px; }
 .mis-access-panel { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; gap: 18px; margin-top: 0; overflow: hidden; }
