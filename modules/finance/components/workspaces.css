@@ -365,8 +365,8 @@
 .mis-person-cell { display: inline-flex; min-width: 0; align-items: center; gap: 10px; }
 .mis-person-cell > strong { overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .mis-lead-generation-panel .fin-table { border-collapse: collapse; border-spacing: 0; }
-.mis-lead-generation-panel .fin-table th { border: 1px solid var(--color-separator-border); background: var(--color-background-secondary-default); box-shadow: none; }
-.mis-lead-generation-panel .fin-table td { border: 1px solid var(--color-separator-border); background: var(--color-background-primary-default); }
+.mis-lead-generation-panel .fin-table th { border-inline: 0; border-block: 1px solid var(--color-separator-border); background: var(--color-background-secondary-default); box-shadow: none; }
+.mis-lead-generation-panel .fin-table td { border-inline: 0; border-block-end: 1px solid var(--color-separator-border); background: var(--color-background-primary-default); }
 .mis-lead-generation-panel .fin-table tbody tr:last-child td { border-bottom: 1px solid var(--color-separator-border); }
 .mis-lead-generation-panel .fin-table tbody tr:hover td { background: var(--color-background-primary-default); }
 .mis-record-view .mis-marketing-switch-panel { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; margin-top: 14px; }
