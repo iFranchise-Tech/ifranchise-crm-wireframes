@@ -68,12 +68,11 @@ Form labels sit six pixels above their controls. Compact field spacing retains a
 
 - `public/images/auth-purple-waves.webp`: reference-derived pale lavender background with finely dotted purple waves, edited with the built-in image generation tool to remove all interface content. Optimized to 1671 × 941 and 77,902 bytes. Slow CSS motion affects only the decorative scenery; the form remains stationary, interactive HTML. Reduced-motion preferences disable the scenery animation.
 - Exact generation prompt and source details: [purple wave generation notes](docs/purple-wave-generation.json).
-- The earlier carousel assets below remain as source assets; they are no longer displayed in authentication.
+- The sign-in carousel uses these two illustrations. They are 1254 × 1254 transparent WebP assets converted from the generated PNGs to reduce transfer size while preserving the artwork. The previous collaboration image remains as the original source.
 
-- `public/illustrations/crm-collaboration-refined.png`: revised CRM scene with natural skin tones and refined details.
-- `public/illustrations/account-security.png`: matching account-protection scene.
-- Both are 1254 × 1254 transparent PNGs created with the built-in image generation tool. The previous collaboration image remains as the original source.
-- Exact generation/edit prompts and file paths: [illustration generation notes](docs/illustration-generation.json).
+- `public/illustrations/crm-collaboration-refined.webp`: revised CRM scene with natural skin tones and refined details.
+- `public/illustrations/account-security.webp`: matching account-protection scene.
+- Exact generation/edit prompts and optimized file paths: [illustration generation notes](docs/illustration-generation.json).
 
 Interface icons use locally bundled Google Material Symbols Rounded (24px, weight 400, unfilled), sourced from the [official repository](https://github.com/google/material-design-icons). Only the required symbols are included, with no external font or icon requests. Their Apache-2.0 license is in `public/licenses/material-symbols-LICENSE.txt`.
 

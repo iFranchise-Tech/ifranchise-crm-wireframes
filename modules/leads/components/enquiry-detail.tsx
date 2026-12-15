@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Image from "next/image";
 import { CalendarDate } from "@internationalized/date";
 import {
   RiAddLine,
@@ -9,9 +10,9 @@ import {
   RiArrowLeftRightLine,
   RiAttachment2,
   RiCalendarLine,
-  RiCheckLine,
   RiCheckboxCircleLine,
   RiCloseLine,
+  RiCoinsLine,
   RiFileTextLine,
   RiGlobalLine,
   RiMailLine,
@@ -21,7 +22,6 @@ import {
   RiFileZipLine,
   RiImageLine,
   RiExternalLinkLine,
-  RiEyeLine,
   RiFacebookFill,
   RiInstagramLine,
   RiLinkedinBoxFill,
@@ -59,7 +59,6 @@ import { AlertDialog, Modal, ModalBody, ModalFooter, ModalHeader } from "@/compo
 import { Input } from "@/components/base/input/input";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Textarea } from "@/components/base/textarea/textarea";
-import { portraitFor } from "@/modules/users-roles/portrait";
 import { invoices as brandInvoices, inr, shortDate } from "@/modules/brands/data";
 import type { Invoice } from "@/modules/brands/types";
 import type { Activity, Enquiry, EnquiryStatus } from "../types";
@@ -69,7 +68,7 @@ import { cityOptions, formatLeadDate, LeadSelect, stateForCity, stateOptions, Su
 import { useMeetings, useMeetingProfile } from "@/modules/meetings/store";
 import { canManageRecord, canViewRecord, displayTime, followUpStatus } from "@/modules/meetings/records";
 import type { ActivitySource, CustomerRecord } from "@/modules/meetings/types";
-import { FollowUpForm, MeetingForm } from "@/modules/meetings/components/meeting-forms";
+import { FollowUpForm, MeetingForm, MeetingProfileIcon } from "@/modules/meetings/components/meeting-forms";
 import { EntityDetail, StatusBadge } from "@/modules/meetings/components/record-detail";
 import { useCallingStore } from "@/modules/calling/store";
 
@@ -114,10 +113,6 @@ type Draft = {
 type FeedKind = "note" | "call" | "email" | "status" | "created" | "meeting" | "follow" | "form";
 type LeadActionDialog = "compose-email" | "templates" | "follow-up-email" | "schedule-email" | "meeting-invite" | "assign" | "transfer" | "change-status" | "change-stage" | "increase-score" | "inactive" | "disqualify";
 type FeedItem = { id: string; kind: FeedKind; title: string; when: string; body: string; person?: string; done?: boolean; from?: string; to?: string; files?: string[]; schedule?: string; source?: ActivitySource; entity?: { kind: "meeting" | "follow-up"; id: string } };
-
-function initials(name: string) {
-  return (name.trim()[0] ?? "").toUpperCase();
-}
 
 function phone(value: string) {
   const digits = value.replace(/\D/g, "");
@@ -229,15 +224,13 @@ function firstName(name: string) {
 function LeadStageTracker({ stage, stageNames = leadStages, onChange }: { stage: string; stageNames?: readonly string[]; onChange: (stage: string) => void }) {
   const currentStage = stageNames === leadStages ? pipelineStage(stage) : stage;
   const activeIndex = Math.max(0, stageNames.indexOf(currentStage));
-  const progress = `${(activeIndex / stageNames.length) * 100}%`;
   return <section className="ld-stage-tracker ld-card" aria-label="Lead sales pipeline">
     <div className="ld-stage-tracker-heading"><div><h3>Sales Pipeline</h3><p>{stageNames === leadStages ? "Click any stage to move this lead forward or back." : "Select a stage to review the next step and its requirements."}</p></div><span>{currentStage}</span></div>
-    <ol className="ld-stage-steps" style={{ "--stage-progress": progress, "--stage-inset": `${50 / stageNames.length}%`, gridTemplateColumns: `repeat(${stageNames.length}, minmax(0, 1fr))` } as CSSProperties}>
+    <ol className="ld-stage-steps">
       {stageNames.map((item, index) => {
         const state = index < activeIndex ? "complete" : index === activeIndex ? "current" : "upcoming";
         return <li key={item} data-state={state}>
           <button type="button" aria-current={index === activeIndex ? "step" : undefined} aria-label={`Move lead to ${item}${index === activeIndex ? ", current stage" : ""}`} onClick={() => { if (item !== currentStage) onChange(item); }}>
-            <span className="ld-stage-node">{index < activeIndex ? <RiCheckLine aria-hidden="true" /> : index + 1}</span>
             <span className="ld-stage-label">{item}</span>
           </button>
         </li>;
@@ -348,6 +341,8 @@ export function EnquiryDetail({
   const [actionsView, setActionsView] = useState<"main" | "status" | "stage">("main");
   const [emailMenuOpen, setEmailMenuOpen] = useState(false);
   const [pipelineVisible, setPipelineVisible] = useState(false);
+  const [activityProfileHeight, setActivityProfileHeight] = useState<number | null>(null);
+  const activityProfileRef = useRef<HTMLElement>(null);
   const [leadActionDialog, setLeadActionDialog] = useState<LeadActionDialog | null>(null);
   const [pendingStage, setPendingStage] = useState<string | null>(null);
   const [emailPrefill, setEmailPrefill] = useState({ subject: "", message: "" });
@@ -371,13 +366,32 @@ export function EnquiryDetail({
     setRemovedInvoiceIds([]);
     setPipelineVisible(false);
   }, [enquiry.id]);
+  useEffect(() => {
+    if (!pipelineVisible || tab !== "Activity History") {
+      setActivityProfileHeight(null);
+      return;
+    }
+
+    const profileColumn = activityProfileRef.current;
+    if (!profileColumn) return;
+
+    const measureProfile = () => {
+      const height = Math.ceil(profileColumn.getBoundingClientRect().height);
+      setActivityProfileHeight(current => current === height ? current : height);
+    };
+
+    measureProfile();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureProfile);
+    observer.observe(profileColumn);
+    return () => observer.disconnect();
+  }, [pipelineVisible, tab, enquiry.id]);
   const followable = (item: Activity) => item.type !== "Other Communication" && !/note/i.test(item.title);
   const followUp = activities.find(item => followable(item) && (item.status === "Pending" || item.status === "Scheduled")) ?? [...activities].reverse().find(item => followable(item) && item.due);
   const followUps = activities.filter(followable);
   const visibleFollowUps = customerFollowUps.filter(item => timeRangeMatches(item.dueAt, sectionTimeFilter));
   const visibleTasks = followUps.filter(item => timeRangeMatches(item.due || item.when, sectionTimeFilter));
   const visibleNotes = activities.filter(item => item.type === "Other Communication" || /note/i.test(item.title)).filter(item => timeRangeMatches(item.when, sectionTimeFilter));
-  const visibleSalesActivity = activities.filter(item => timeRangeMatches(item.when || item.due, sectionTimeFilter));
   const linkedInvoices = [...(sampleLeadInvoices[enquiry.id] ?? []), ...brandInvoices.filter(item => item.opportunityId === customer.opportunityId)].filter(item => !removedInvoiceIds.includes(item.id));
   const visibleInvoices = linkedInvoices.filter(item => timeRangeMatches(item.date, sectionTimeFilter));
   const visibleInvoiceFiles = invoiceFiles.filter(item => timeRangeMatches(item.when, sectionTimeFilter));
@@ -391,12 +405,6 @@ export function EnquiryDetail({
         { icon: RiMapPin2Line, label: "Location", value: enquiry.city },
         { icon: RiStore2Line, label: "Investment Capacity", value: enquiry.investment },
       ];
-  function startEdit() {
-    setDraft(snapshot(enquiry));
-    setEditing(true);
-    setTab("Lead Details");
-  }
-
   function save() {
     const brand = draft.brand.trim() || (enquiry.category === "Job" ? enquiry.focus : enquiry.brand);
     const requirement = draft.requirement.trim() || requirementOf(enquiry);
@@ -439,11 +447,15 @@ export function EnquiryDetail({
   }
 
   return (
-    <div className="ld-detail">
+    <div className={`ld-detail${pipelineVisible ? " is-pipeline-visible" : ""}`}>
       <div className="ld-detail-top">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="ld-detail-navigation">
           <button type="button" className="ld-back" aria-label={backLabel} onClick={onBack}><RiArrowLeftLine /></button>
-          <div><h2>Lead Details</h2></div>
+          <div className="ld-tabs" role="tablist" aria-label="Lead details sections">
+            {["Activity History", "Follow-ups", "Tasks", "Notes", "Documents", "Invoices"].map(item => (
+              <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => { setTab(item); if (item === "Notes") setNoteComposerOpen(false); }}>{item}</button>
+            ))}
+          </div>
         </div>
         <div className="ld-detail-actions">
           {editing ? <Button variant="secondary" size="small" onClick={() => setEditing(false)}>Cancel edit</Button> : null}
@@ -483,92 +495,51 @@ export function EnquiryDetail({
 
       {pipelineVisible && enquiry.salesPipeline && !enquiry.disqualified ? <LeadStageTracker stage={enquiry.stage || leadStages[0]} stageNames={pipelineStages} onChange={onPipelineStageChange ?? setPendingStage} /> : null}
 
-      <div className={`ld-detail-layout${tab === "Lead Details" ? " is-lead-details" : ""}${tab === "Activity History" ? " is-activity-history" : ""}`}>
-        <aside className="ld-profile-column">
+      <div
+        className={`ld-detail-layout${tab === "Activity History" ? " is-activity-history" : ""}${pipelineVisible ? " is-pipeline-visible" : ""}`}
+        style={pipelineVisible && tab === "Activity History" && activityProfileHeight !== null ? { height: activityProfileHeight } : undefined}
+      >
+        <aside ref={activityProfileRef} className="ld-profile-column">
           <section className="ld-hero">
             <div className="ld-profile-heading">
-              <Avatar size="lg" initials={initials(enquiry.name)} alt="" className="ld-initials size-16" />
+              <MeetingProfileIcon size="lg" name={enquiry.name} className="ld-profile-3d" />
               <div className="min-w-0">
-                <small>{enquiry.id}</small>
                 <strong>{enquiry.name}</strong>
               </div>
             </div>
             <div className="ld-profile-contact">
               <span><RiMailLine /><bdi>{view.email}</bdi></span>
-              <span><RiPhoneLine /><bdi>{phone(view.mobile)}</bdi></span>
+              <span className="ld-profile-phone-row"><RiPhoneLine /><bdi>{phone(view.mobile)}</bdi><span className="ld-profile-source-indicator" aria-label={`Lead source: ${view.source}`} role="img" tabIndex={0}><SourceGlyph name={view.source} /><span className="ld-profile-source-tooltip">{view.source}</span></span></span>
               <span><RiStore2Line /><bdi><small>Brand</small>{view.brand || "—"}</bdi></span>
+              <span><RiCoinsLine /><bdi><small>Investment Capacity</small>{enquiry.investment || "—"}</bdi></span>
+              <span><RiMapPin2Line /><bdi><small>Location</small>{[view.city, view.state].filter(Boolean).join(", ") || "—"}</bdi></span>
             </div>
             <div className="ld-profile-stats">
               <div><strong>{enquiry.score ?? 54}</strong><small>Lead Score</small></div>
               <div><strong>{enquiry.status === "Qualified" ? "9/10" : enquiry.status === "Converted" ? "10/10" : enquiry.status === "In Progress" ? "7/10" : "6/10"}</strong><small>Lead Quality</small></div>
-              <div><strong>{activities.filter(activity => activity.enquiryId === enquiry.id).length}</strong><small>Engaged</small></div>
+              <div><strong>{leadAge(view.received)}</strong><small>Lead Age</small></div>
             </div>
           </section>
 
-          <section className="ld-card ld-lead-owner-card">
-            <span className="ld-lead-owner-label">Lead Owner</span>
-            {editing ? (
-              <LeadSelect aria-label="Lead Owner" selectedKey={view.owner} onSelectionChange={key => setDraft(current => ({ ...current, owner: String(key) }))} className="ld-summary-owner-select" triggerClassName="ld-summary-owner-trigger">
-                {withCurrent(owners, view.owner).map(owner => <SelectItem key={owner} id={owner}>{owner}</SelectItem>)}
-              </LeadSelect>
-            ) : (
-              <span className="ld-lead-owner-value"><Avatar size="md" src={portraitFor(view.owner)} initials={initials(view.owner)} alt="" /><bdi>{view.owner || "Unassigned"}</bdi></span>
-            )}
+          <section className="ld-card ld-properties-card ld-lead-meta-card" aria-label="Lead overview">
+            <div className="ld-properties">
+              <Field label="Enquiry Date" editing={editing} value={view.received} onChange={received => setDraft(current => ({ ...current, received }))} date />
+              <Field label="Lead Type" editing={false} value={enquiry.category} />
+              <Field label="Requirement" editing={editing} value={view.requirement} onChange={requirement => setDraft(current => ({ ...current, requirement }))} options={enquiry.category === "Franchise" ? withCurrent(timelines, view.requirement) : undefined} />
+            </div>
           </section>
 
           <section className="ld-card ld-properties-card ld-owner-social-card">
             <h3><RiGlobalLine />Social Profiles</h3>
             <SocialProfileList enquiry={enquiry} />
+            <div className="ld-properties ld-social-heard-about">
+              <Field label="How they heard about us" editing={false} value={enquiry.heardAbout || "—"} />
+            </div>
           </section>
 
         </aside>
 
         <main className="ld-detail-main">
-          <div className="ld-tabs" role="tablist" aria-label="Lead details sections">
-            {["Activity History", "Lead Details", "Follow-ups", "Tasks", "Notes", "Sales Activity", "Documents", "Invoices"].map(item => (
-              <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => { setTab(item); if (item === "Notes") setNoteComposerOpen(false); }}>{item}</button>
-            ))}
-          </div>
-
-
-      {tab === "Lead Details" && (
-        <div className="ld-detail-grid ld-lead-info-grid">
-          <section className="ld-card ld-lead-additional">
-            <h3><RiStackLine />Additional Details</h3>
-            <div className="ld-lead-additional-grid">
-              <div className="ld-lead-additional-pair">
-                {enquiry.category !== "Job" && <Field label="Investment Capacity" editing={false} value={enquiry.investment} />}
-                <Field label="Interested Brand" editing={editing} value={view.brand} onChange={brand => setDraft(current => ({ ...current, brand }))} options={withCurrent(brands, view.brand)} />
-              </div>
-              <div className="ld-lead-additional-pair is-single">
-                <Field label="Location" editing={false} value={[view.city, view.state].filter(Boolean).join(", ") || "—"} />
-              </div>
-              <div className="ld-lead-additional-pair">
-                <Field label="Enquiry Date" editing={editing} value={view.received} onChange={received => setDraft(current => ({ ...current, received }))} date />
-                <Field label="Lead Type" editing={false} value={enquiry.category} />
-              </div>
-              <div className="ld-lead-additional-pair">
-                <Field label="Requirement" editing={editing} value={view.requirement} onChange={requirement => setDraft(current => ({ ...current, requirement }))} options={enquiry.category === "Franchise" ? withCurrent(timelines, view.requirement) : undefined} />
-                <Field label="Lead Age" editing={false} value={leadAge(view.received)} />
-              </div>
-              <div className="ld-lead-additional-pair">
-                <Field label="Lead Source" editing={editing} value={view.source} display={<span className="ld-with-icon"><SourceGlyph name={view.source} />{view.source}</span>} onChange={source => setDraft(current => ({ ...current, source }))} options={withCurrent(originalSources, view.source)} />
-                <Field label="How they heard about us" editing={false} value={enquiry.heardAbout || "—"} />
-              </div>
-              <div className="ld-lead-additional-pair">
-                <Field label="Campaign" editing={false} value={enquiry.campaign || "—"} />
-                <Field label="Recorded by" editing={false} value={enquiry.heardAboutBy || "—"} />
-              </div>
-              {enquiry.category === "Brand expansion" && <Field label="Industry" editing={editing} value={view.qualification} onChange={qualification => setDraft(current => ({ ...current, qualification }))} />}
-              {enquiry.category === "Job" && <Field label="Qualification" editing={editing} value={view.qualification} onChange={qualification => setDraft(current => ({ ...current, qualification }))} />}
-              {enquiry.category === "Job" && <Field label="Resume" editing={editing} value={view.resume} onChange={resume => setDraft(current => ({ ...current, resume }))} />}
-              {(enquiry.remarks || enquiry.description) && <Field label="Notes" editing={false} value={enquiry.remarks || enquiry.description || ""} />}
-            </div>
-            {editing ? <div className="ld-property-actions"><Button variant="secondary" size="small" onClick={() => setEditing(false)}>Cancel</Button><Button size="small" onClick={save}>Save changes</Button></div> : null}
-          </section>
-        </div>
-      )}
-
       {tab === "Activity History" && <ActivityHistory
         items={[...feedItems(enquiry, activities), ...actionHistory]}
         onFollowUp={canManageActions ? source => setFollowUpComposer({ source }) : undefined}
@@ -579,13 +550,11 @@ export function EnquiryDetail({
         onTimeFilter={setActivityTimeFilter}
       />}
 
-      {tab === "Follow-ups" && <section className="ld-card ld-filterable-page flex flex-col gap-4 p-5"><div className="ld-section-heading"><h3>Customer follow-ups</h3><div className="ld-section-actions"><SectionTimeSelect value={sectionTimeFilter} onChange={setSectionTimeFilter} label="Follow-ups" />{canManageActions && <Button size="small" leadingIcon={RiAddLine} onClick={() => setFollowUpComposer({})}>Create follow-up</Button>}</div></div>{visibleFollowUps.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator-border p-4"><div className="flex flex-col gap-1"><Button variant="ghost" size="small" className="self-start" onClick={() => setActionDetail({ kind: "follow-up", id: item.id })}>{item.title}</Button><p className="text-body-2-regular text-text-secondary">{item.assignedTo} · {displayTime(item.dueAt)} IST</p></div><StatusBadge status={followUpStatus(item, meetingNow)} /></div>)}{!visibleFollowUps.length && <p className="text-body-regular text-text-secondary">No follow-ups match this time range.</p>}</section>}
+      {tab === "Follow-ups" && <section className="ld-card ld-filterable-page flex flex-col gap-4 p-5"><div className="ld-section-heading"><h3>Customer follow-ups</h3><div className="ld-section-actions"><SectionTimeSelect value={sectionTimeFilter} onChange={setSectionTimeFilter} label="Follow-ups" />{canManageActions && <Button size="small" leadingIcon={RiAddLine} onClick={() => setFollowUpComposer({})}>Create follow-up</Button>}</div></div>{visibleFollowUps.map(item => <div key={item.id} role="button" tabIndex={0} className="ld-clickable-record flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator-border p-4" onClick={() => setActionDetail({ kind: "follow-up", id: item.id })} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActionDetail({ kind: "follow-up", id: item.id }); } }}><div className="flex flex-col gap-1"><strong className="text-body-medium text-text-primary">{item.title}</strong><p className="text-body-2-regular text-text-secondary">{item.assignedTo} · {displayTime(item.dueAt)} IST</p></div><StatusBadge status={followUpStatus(item, meetingNow)} /></div>)}{!visibleFollowUps.length && <p className="text-body-regular text-text-secondary">No follow-ups match this time range.</p>}</section>}
 
       {tab === "Tasks" && <TasksPage items={visibleTasks} owners={owners} onCreate={onCreateTask} onPatch={onPatchActivity} onDelete={onDeleteActivity} timeFilter={sectionTimeFilter} onTimeFilter={setSectionTimeFilter} />}
 
       {tab === "Notes" && <NotesPage items={visibleNotes} onCreate={onCreateNote} onPatch={onPatchActivity} onDelete={onDeleteActivity} openRequested={noteComposerOpen} onRequestConsumed={() => setNoteComposerOpen(false)} timeFilter={sectionTimeFilter} onTimeFilter={setSectionTimeFilter} />}
-
-      {tab === "Sales Activity" && <SalesActivityPage items={visibleSalesActivity} timeFilter={sectionTimeFilter} onTimeFilter={setSectionTimeFilter} />}
 
       {tab === "Documents" && <Documents docs={docs} onChange={setDocs} timeFilter={sectionTimeFilter} onTimeFilter={setSectionTimeFilter} />}
 
@@ -641,9 +610,8 @@ export function EnquiryDetail({
         onConfirm={() => { onSave({ stage: pendingStage }); }}
       >
         <div className="ld-stage-confirm-identity">
-          <Avatar size="md" initials={initials(enquiry.name)} alt="" className="ld-initials" />
+          <MeetingProfileIcon size="md" name={enquiry.name} className="ld-profile-3d" />
           <strong>{enquiry.name}</strong>
-          <small>{enquiry.id}</small>
         </div>
         <div className="ld-stage-confirm-flow" aria-label={`Stage change from ${pipelineStage(enquiry.stage)} to ${pendingStage}`}>
           <span><small>Current stage</small><strong>{pipelineStage(enquiry.stage)}</strong></span>
@@ -685,6 +653,7 @@ function InlineDate({ value, onChange }: { value: string; onChange: (value: stri
 }
 
 function SourceGlyph({ name }: { name: string }) {
+  if (name === "Website") return <Image src="/brand/ifranchise-logo.png" width={24} height={24} alt="" aria-hidden />;
   if (name === "Meta Lead Ads" || name === "Meta Ads") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden>
@@ -743,9 +712,9 @@ function SchedulePanel({ enquiry, followUp, mode, onClose, onSave }: { enquiry: 
                   <span>{followUp?.type ?? "Phone Call"}</span>
                 </div>
                 <div className="ld-meet-faces">
-                  <Avatar size="md" initials={initials(enquiry.name)} alt="" className="ld-meet-avatar ld-initials" />
+                  <Avatar size="md" personName={enquiry.name} alt="" className="ld-meet-avatar" />
                   <span aria-hidden>+</span>
-                  <Avatar size="md" src={portraitFor(enquiry.owner)} initials={initials(enquiry.owner)} alt="" className="ld-meet-avatar" />
+                  <Avatar size="md" personName={enquiry.owner} alt="" className="ld-meet-avatar" />
                 </div>
               </div>
               <div className="ld-meet-meta">
@@ -795,7 +764,7 @@ function RecipientField({ label, contacts, value, onChange }: { label: string; c
   return <div className="ld-recipient-field">
     <label>{label}{label === "To" && <span aria-hidden="true"> *</span>}</label>
     <div className="ld-recipient-shell" role="group" aria-label={label}>
-      {tokens.map(token => <span className="ld-recipient-chip" key={`${token.email}-${token.name}`}><Avatar size="sm" src={portraitFor(token.name)} initials={initials(token.name)} alt="" /><span>{token.name}</span><button type="button" aria-label={`Remove ${token.email}`} onClick={() => remove(token.email)}><RiCloseLine /></button></span>)}
+      {tokens.map(token => <span className="ld-recipient-chip" key={`${token.email}-${token.name}`}><Avatar size="sm" personName={token.name} alt="" /><span>{token.name}</span><button type="button" aria-label={`Remove ${token.email}`} onClick={() => remove(token.email)}><RiCloseLine /></button></span>)}
       <input type="text" autoComplete="off" aria-label={`${label} email address`} aria-autocomplete="list" aria-expanded={isOpen && suggestions.length > 0} value={query} placeholder={tokens.length ? "Add recipient" : "Enter a name or email"} onFocus={() => setIsOpen(true)} onBlur={() => window.setTimeout(() => setIsOpen(false), 120)} onChange={event => { setQuery(event.target.value); setIsOpen(true); }} onKeyDown={event => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -804,7 +773,7 @@ function RecipientField({ label, contacts, value, onChange }: { label: string; c
         } else if (event.key === "Backspace" && !query && tokens.length) remove(tokens[tokens.length - 1].email);
       }} />
     </div>
-    {isOpen && suggestions.length > 0 && <div className="ld-recipient-suggestions" role="listbox" aria-label={`${label} suggestions`}>{suggestions.map(contact => <button type="button" role="option" key={contact.email} onMouseDown={event => event.preventDefault()} onClick={() => commit(contact)}><Avatar size="sm" src={portraitFor(contact.name)} initials={initials(contact.name)} alt="" /><span><strong>{contact.name}</strong><small>{contact.email}</small></span></button>)}</div>}
+    {isOpen && suggestions.length > 0 && <div className="ld-recipient-suggestions" role="listbox" aria-label={`${label} suggestions`}>{suggestions.map(contact => <button type="button" role="option" key={contact.email} onMouseDown={event => event.preventDefault()} onClick={() => commit(contact)}><Avatar size="sm" personName={contact.name} alt="" /><span><strong>{contact.name}</strong><small>{contact.email}</small></span></button>)}</div>}
     {label === "To" && tokens.length === 0 && <input className="ld-recipient-required" type="email" tabIndex={-1} aria-hidden value={query} required readOnly />}
   </div>;
 }
@@ -1057,10 +1026,9 @@ function ActivityHistoryRow({ item, timestamp, onFollowUp, onOpenRecord }: { ite
   const Icon = item.kind === "note" ? RiFileTextLine : item.kind === "email" ? RiMailLine : item.kind === "status" ? RiArrowLeftRightLine : item.kind === "created" || item.kind === "form" ? RiAddLine : item.kind === "meeting" ? RiCalendarLine : item.kind === "call" ? RiPhoneLine : RiTimeLine;
   const date = new Date(timestamp);
   return <li className={`ld-history-row ld-history-${item.kind}`}>
-    <time dateTime={date.toISOString()}><strong>{date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</strong><span>{date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span></time>
     <span className="ld-history-icon"><Icon /></span>
     <div className="ld-history-copy">
-      <p><strong>{item.title}</strong>{item.body ? <>: {item.body}</> : null}{(item.source && onFollowUp || item.entity) && <span className="ld-history-inline-actions">
+      <p><strong>{item.title}</strong>{item.body ? <>: {item.body}</> : null}<time className="ld-history-timestamp" dateTime={date.toISOString()}>{date.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</time>{(item.source && onFollowUp || item.entity) && <span className="ld-history-inline-actions">
         {item.source && onFollowUp && <button type="button" className="ld-history-action-link" onClick={() => onFollowUp(item.source!)}>Create follow-up</button>}
         {item.entity && <button type="button" className="ld-history-action-link" onClick={() => onOpenRecord(item.entity!)}>View {item.entity.kind}</button>}
       </span>}</p>
@@ -1211,27 +1179,26 @@ function TasksPage({ items, owners, onCreate, onPatch, onDelete, timeFilter, onT
   const statusOptions = ["Scheduled", "In Progress", "Pending"] as const;
   return <section className="ld-card ld-tasks-page">
     <div className="ld-section-heading"><div><h3>Tasks ({items.length})</h3><p>Track follow-ups and actions for this lead.</p></div><div className="ld-section-actions"><SectionTimeSelect value={timeFilter} onChange={onTimeFilter} label="Tasks" /><Button size="small" leadingIcon={RiAddLine} onClick={() => open("add")}>Add Task</Button></div></div>
-    <div className="ld-task-table-wrap"><table className="ld-task-table"><thead><tr><th aria-label="Complete" /><th>Task</th><th>Due date</th><th>Priority</th><th>Status</th><th /></tr></thead><tbody>
-      {items.map(item => <tr key={item.id}>
+    <div className="ld-task-table-wrap"><table className="ld-task-table"><thead><tr><th aria-label="Complete" /><th>Task</th><th>Due date</th><th>Status</th><th /></tr></thead><tbody>
+      {items.map(item => <tr key={item.id} className="ld-clickable-table-row" onClick={event => { if (event.target instanceof HTMLElement && event.target.closest("button, input, [role=checkbox]")) return; open("view", item); }}>
         <td><Checkbox aria-label={`Complete ${item.title}`} isSelected={item.status === "Completed"} onChange={() => onPatch(item.id, { status: item.status === "Completed" ? "Scheduled" : "Completed" })} /></td>
-        <td className="ld-task-title-cell"><strong>{item.title}</strong><small>{item.summary || item.type}</small></td>
+        <td className="ld-task-title-cell"><button type="button" className="ld-task-open" onClick={() => open("view", item)}><strong>{item.title}</strong></button></td>
         <td><span className="ld-table-date"><RiCalendarLine />{taskDateLabel(item.due || item.when || "—")}</span></td>
-        <td><span className={`ld-task-priority is-${(item.priority ?? "Medium").toLowerCase()}`}>{item.priority ?? "Medium"}</span></td>
         <td><span className={`ld-task-status is-${item.status.toLowerCase().replaceAll(" ", "-")}`}>{item.status === "Scheduled" ? "Open" : item.status}</span></td>
         <td><Dropdown isOpen={menu?.id === item.id} onOpenChange={isOpen => setMenu(isOpen ? { id: item.id, view: "main" } : null)}><DropdownTrigger className="ld-more" aria-label={`Actions for ${item.title}`}><RiMoreLine /></DropdownTrigger><DropdownPopover aria-label={`Actions for ${item.title}`} placement="bottom end" className="w-[220px]">
           {menu?.id === item.id && menu.view !== "main" ? <>
             <DropdownItem onSelect={() => setMenu({ id: item.id, view: "main" })}><RiArrowLeftLine />Back to task actions</DropdownItem><DropdownDivider />
             {menu.view === "priority" && (["High", "Medium", "Low"] as const).map(value => <DropdownItem key={value} selected={(item.priority ?? "Medium") === value} onSelect={() => { onPatch(item.id, { priority: value }); setMenu(null); }}>{value}</DropdownItem>)}
             {menu.view === "status" && (["Scheduled", "In Progress", "Pending", "Completed"] as const).map(value => <DropdownItem key={value} selected={item.status === value} onSelect={() => { onPatch(item.id, { status: value }); setMenu(null); }}>{value === "Scheduled" ? "Open" : value}</DropdownItem>)}
-            {menu.view === "assignee" && owners.map(value => <DropdownItem key={value} selected={(item.assignedTo || item.createdBy) === value} onSelect={() => { onPatch(item.id, { assignedTo: value }); setMenu(null); }}><Avatar size="xs" src={portraitFor(value)} initials={initials(value)} alt="" />{value}</DropdownItem>)}
+            {menu.view === "assignee" && owners.map(value => <DropdownItem key={value} selected={(item.assignedTo || item.createdBy) === value} onSelect={() => { onPatch(item.id, { assignedTo: value }); setMenu(null); }}><Avatar size="xs" personName={value} alt="" />{value}</DropdownItem>)}
           </> : <>
-            <DropdownItem onSelect={() => { setMenu(null); open("view", item); }}><RiFileTextLine />View Task</DropdownItem><DropdownItem onSelect={() => { setMenu(null); open("edit", item); }}><RiPencilLine />Edit Task</DropdownItem><DropdownItem onSelect={() => { onPatch(item.id, { status: item.status === "Completed" ? "Scheduled" : "Completed" }); setMenu(null); }}><RiCheckboxCircleLine />{item.status === "Completed" ? "Reopen Task" : "Mark as Complete"}</DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "assignee" })}><RiUserSharedLine />Reassign Task<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "priority" })}><RiArrowLeftRightLine />Change Priority<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "status" })}><RiArrowDownSLine />Change Status<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownDivider /><DropdownItem className="text-text-error-primary" onSelect={() => { onDelete(item.id); setMenu(null); }}><RiDeleteBinLine />Delete Task</DropdownItem>
+            <DropdownItem onSelect={() => { setMenu(null); open("edit", item); }}><RiPencilLine />Edit Task</DropdownItem><DropdownItem onSelect={() => { onPatch(item.id, { status: item.status === "Completed" ? "Scheduled" : "Completed" }); setMenu(null); }}><RiCheckboxCircleLine />{item.status === "Completed" ? "Reopen Task" : "Mark as Complete"}</DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "assignee" })}><RiUserSharedLine />Reassign Task<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "priority" })}><RiArrowLeftRightLine />Change Priority<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownItem onSelect={() => setMenu({ id: item.id, view: "status" })}><RiArrowDownSLine />Change Status<RiArrowDownSLine className="ld-menu-trailing" /></DropdownItem><DropdownDivider /><DropdownItem className="text-text-error-primary" onSelect={() => { onDelete(item.id); setMenu(null); }}><RiDeleteBinLine />Delete Task</DropdownItem>
           </>}
         </DropdownPopover></Dropdown></td>
       </tr>)}
-      {!items.length && <tr><td colSpan={6} className="ld-task-empty">No tasks yet.</td></tr>}
+      {!items.length && <tr><td colSpan={5} className="ld-task-empty">No tasks yet.</td></tr>}
     </tbody></table></div>
-    {dialog && <Modal isOpen onOpenChange={openState => !openState && setDialog(null)} size="lg" aria-label={dialog === "add" ? "Add task" : dialog === "edit" ? "Edit task" : "View task"}>
+    {dialog && <Modal isOpen onOpenChange={openState => !openState && setDialog(null)} size="lg" overlayClassName="ld-right-drawer-overlay" className="ld-right-drawer-panel" aria-label={dialog === "add" ? "Add task" : dialog === "edit" ? "Edit task" : "Task details"}>
       <ModalHeader title={dialog === "add" ? "Add Task" : dialog === "edit" ? "Edit Task" : "Task Details"} />
       <form onSubmit={save} className="ld-action-form">
         <ModalBody className="ld-action-body">
@@ -1247,7 +1214,7 @@ function TasksPage({ items, owners, onCreate, onPatch, onDelete, timeFilter, onT
 }
 
 function NotesPage({ items, onCreate, onPatch, onDelete, openRequested, onRequestConsumed, timeFilter, onTimeFilter }: { items: Activity[]; onCreate: (note: { title: string; detail: string; noteType: string; pinned: boolean }) => void; onPatch: (id: string, patch: Partial<Activity>) => void; onDelete: (id: string) => void; openRequested: boolean; onRequestConsumed: () => void; timeFilter: string; onTimeFilter: (value: string) => void }) {
-  const [dialog, setDialog] = useState(false);
+  const [dialog, setDialog] = useState<"view" | "edit" | "add" | null>(null);
   const [editing, setEditing] = useState<Activity | null>(null);
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
@@ -1255,35 +1222,21 @@ function NotesPage({ items, onCreate, onPatch, onDelete, openRequested, onReques
   const [pinned, setPinned] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   useEffect(() => { if (openRequested) { open(); onRequestConsumed(); } }, [openRequested, onRequestConsumed]);
-  const open = (item?: Activity) => { setEditing(item ?? null); setTitle(item?.title ?? ""); setDetail(item?.summary ?? ""); setNoteType(item?.noteType ?? "General"); setPinned(item?.pinned ?? false); setDialog(true); };
-  const save = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!title.trim() || !plainNoteText(detail).trim()) return; if (editing) onPatch(editing.id, { title: title.trim(), summary: sanitizeRichNote(detail), noteType, pinned }); else onCreate({ title: title.trim(), detail: sanitizeRichNote(detail), noteType, pinned }); setDialog(false); };
+  const open = (item?: Activity, mode: "view" | "edit" | "add" = item ? "edit" : "add") => { setEditing(item ?? null); setTitle(item?.title ?? ""); setDetail(item?.summary ?? ""); setNoteType(item?.noteType ?? "General"); setPinned(item?.pinned ?? false); setDialog(mode); };
+  const save = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!title.trim() || !plainNoteText(detail).trim()) return; if (editing) onPatch(editing.id, { title: title.trim(), summary: sanitizeRichNote(detail), noteType, pinned }); else onCreate({ title: title.trim(), detail: sanitizeRichNote(detail), noteType, pinned }); setDialog(null); };
   return <section className="ld-card ld-notes-page">
     <div className="ld-section-heading"><div><h3>Notes ({items.length})</h3><p>Keep key conversations and context together.</p></div><div className="ld-section-actions"><SectionTimeSelect value={timeFilter} onChange={onTimeFilter} label="Notes" /><Button size="small" leadingIcon={RiAddLine} onClick={() => open()}>Add Note</Button></div></div>
     <div className="ld-note-list">
-      {[...items].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))).map(item => <article className="ld-note-entry" key={item.id}><span className="ld-note-entry-icon"><RiFileTextLine /></span><div><strong>{item.title}</strong><small>{item.when}{item.noteType ? ` · ${item.noteType}` : ""}{item.createdBy ? ` · By ${item.createdBy}` : ""}{item.pinned ? " · Pinned" : ""}</small><NoteContent html={item.summary || "No note details added."} /></div><Dropdown isOpen={openMenuId === item.id} onOpenChange={isOpen => setOpenMenuId(isOpen ? item.id : null)}><DropdownTrigger className="ld-more" aria-label={`Actions for ${item.title}`}><RiMoreLine /></DropdownTrigger><DropdownPopover aria-label={`Actions for ${item.title}`} placement="bottom end" className="w-[190px]"><DropdownItem onSelect={() => { open(item); setOpenMenuId(null); }}><RiPencilLine />Edit Note</DropdownItem><DropdownItem onSelect={() => { onPatch(item.id, { pinned: !item.pinned }); setOpenMenuId(null); }}><RiPushpinLine />{item.pinned ? "Unpin Note" : "Pin Note"}</DropdownItem><DropdownItem onSelect={() => { void navigator.clipboard?.writeText(`${item.title}\n${plainNoteText(item.summary)}`); setOpenMenuId(null); }}><RiFileCopyLine />Copy Note</DropdownItem><DropdownDivider /><DropdownItem className="text-text-error-primary" onSelect={() => { onDelete(item.id); setOpenMenuId(null); }}><RiDeleteBinLine />Delete Note</DropdownItem></DropdownPopover></Dropdown></article>)}
+      {[...items].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))).map(item => <article className="ld-note-entry ld-clickable-record" key={item.id} onClick={event => { if (event.target instanceof HTMLElement && event.target.closest("button")) return; open(item, "view"); }}><span className="ld-note-entry-icon"><RiFileTextLine /></span><div><button type="button" className="ld-note-open" onClick={() => open(item, "view")}>{item.title}</button><small>{item.when}{item.noteType ? ` · ${item.noteType}` : ""}{item.createdBy ? ` · By ${item.createdBy}` : ""}{item.pinned ? " · Pinned" : ""}</small><NoteContent html={item.summary || "No note details added."} /></div><Dropdown isOpen={openMenuId === item.id} onOpenChange={isOpen => setOpenMenuId(isOpen ? item.id : null)}><DropdownTrigger className="ld-more" aria-label={`Actions for ${item.title}`}><RiMoreLine /></DropdownTrigger><DropdownPopover aria-label={`Actions for ${item.title}`} placement="bottom end" className="w-[190px]"><DropdownItem onSelect={() => { open(item, "edit"); setOpenMenuId(null); }}><RiPencilLine />Edit Note</DropdownItem><DropdownItem onSelect={() => { onPatch(item.id, { pinned: !item.pinned }); setOpenMenuId(null); }}><RiPushpinLine />{item.pinned ? "Unpin Note" : "Pin Note"}</DropdownItem><DropdownItem onSelect={() => { void navigator.clipboard?.writeText(`${item.title}\n${plainNoteText(item.summary)}`); setOpenMenuId(null); }}><RiFileCopyLine />Copy Note</DropdownItem><DropdownDivider /><DropdownItem className="text-text-error-primary" onSelect={() => { onDelete(item.id); setOpenMenuId(null); }}><RiDeleteBinLine />Delete Note</DropdownItem></DropdownPopover></Dropdown></article>)}
       {!items.length && <p className="ld-task-empty">No notes yet. Add a note to keep useful details here.</p>}
     </div>
-    {dialog && <Modal isOpen onOpenChange={openState => !openState && setDialog(false)} size="md" aria-label={editing ? "Edit note" : "Add note"}>
-      <ModalHeader title={editing ? "Edit Note" : "Add Note"} />
-      <form onSubmit={save} className="ld-action-form"><ModalBody className="ld-action-body">
+    {dialog && <Modal isOpen onOpenChange={openState => !openState && setDialog(null)} size="md" overlayClassName="ld-right-drawer-overlay" className="ld-right-drawer-panel" aria-label={dialog === "view" ? "Note details" : editing ? "Edit note" : "Add note"}>
+      <ModalHeader title={dialog === "view" ? title : dialog === "edit" ? "Edit Note" : "Add Note"} />
+      {dialog === "view" ? <><ModalBody className="ld-note-detail-body"><div className="ld-note-detail-meta">{editing?.when}{noteType ? ` · ${noteType}` : ""}{editing?.createdBy ? ` · By ${editing.createdBy}` : ""}{pinned ? " · Pinned" : ""}</div><NoteContent html={detail || "No note details added."} /></ModalBody><ModalFooter className="ld-action-footer"><Button variant="secondary" onClick={() => setDialog(null)}>Close</Button><Button leadingIcon={RiPencilLine} onClick={() => setDialog("edit")}>Edit Note</Button></ModalFooter></> : <form onSubmit={save} className="ld-action-form"><ModalBody className="ld-action-body">
         <div className="ld-action-grid ld-note-title-row"><Input label="Note Title" isRequired value={title} onChange={setTitle} placeholder="Enter note title" fieldClassName="ld-form-white-field" /><Select label="Note Type" selectedKey={noteType} triggerClassName="ld-form-white-select" onSelectionChange={key => key && setNoteType(String(key))}>{["General", "Call", "Meeting", "Requirement", "Follow-up"].map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select></div>
         <RichNoteEditor key={editing?.id ?? "new-note"} value={detail} onChange={setDetail} />
-      </ModalBody><ModalFooter className="ld-action-footer"><Checkbox className="ld-footer-pin" isSelected={pinned} onChange={setPinned}>Pin this note</Checkbox><Button type="button" variant="secondary" onClick={() => setDialog(false)}>Cancel</Button><Button type="submit">{editing ? "Save Note" : "Create Note"}</Button></ModalFooter></form>
+      </ModalBody><ModalFooter className="ld-action-footer"><Checkbox className="ld-footer-pin" isSelected={pinned} onChange={setPinned}>Pin this note</Checkbox><Button type="button" variant="secondary" onClick={() => setDialog(null)}>Cancel</Button><Button type="submit">{editing ? "Save Note" : "Create Note"}</Button></ModalFooter></form>}
     </Modal>}
-  </section>;
-}
-
-function SalesActivityPage({ items, timeFilter, onTimeFilter }: { items: Activity[]; timeFilter: string; onTimeFilter: (value: string) => void }) {
-  return <section className="ld-card ld-sales-page">
-    <div className="ld-section-heading"><div><h3>Sales Activity ({items.length})</h3><p>Review calls, meetings, emails and follow-ups recorded for this lead.</p></div><SectionTimeSelect value={timeFilter} onChange={onTimeFilter} label="Sales activity" /></div>
-    <div className="ld-task-table-wrap"><table className="ld-sales-table"><thead><tr><th>Date &amp; time</th><th>Activity</th><th>Details</th><th>Owner</th><th>Outcome</th></tr></thead><tbody>
-      {[...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(item => <tr key={item.id}>
-        <td><span className="ld-table-date"><RiCalendarLine />{item.when || item.due || "—"}</span></td>
-        <td><span className="ld-sales-kind">{item.kind === "email" ? <RiMailLine /> : item.kind === "meeting" ? <RiCalendarLine /> : <RiPhoneLine />}{item.title}</span></td>
-        <td>{item.type === "Other Communication" ? plainNoteText(item.summary) || "—" : item.summary || "—"}</td><td>{item.createdBy || "—"}</td><td><span className={`ld-task-status is-${item.status.toLowerCase().replaceAll(" ", "-")}`}>{item.outcome || item.status}</span></td>
-      </tr>)}
-      {!items.length && <tr><td colSpan={5} className="ld-task-empty">No sales activity recorded yet.</td></tr>}
-    </tbody></table></div>
   </section>;
 }
 
@@ -1438,8 +1391,8 @@ function InvoiceFileRow({ file, onRemove }: { file: EnquiryInvoiceFile; onRemove
     anchor.download = file.name;
     anchor.click();
   }
-  return <tr>
-    <td><span className={`ld-doc-file ld-doc-${file.type.toLowerCase()}`}><Icon />{file.name}</span></td>
+  return <tr className="ld-clickable-table-row" onClick={event => { if (event.target instanceof HTMLElement && event.target.closest("button")) return; setViewing(true); }}>
+    <td><button type="button" className="ld-doc-open" onClick={() => setViewing(true)}><span className={`ld-doc-file ld-doc-${file.type.toLowerCase()}`}><Icon />{file.name}</span></button></td>
     <td>{file.size}</td>
     <td><span className="ld-invoice-status">Uploaded</span></td>
     <td className="ld-doc-when">{file.when}</td>
@@ -1447,14 +1400,12 @@ function InvoiceFileRow({ file, onRemove }: { file: EnquiryInvoiceFile; onRemove
       <Dropdown isOpen={open} onOpenChange={setOpen}>
         <DropdownTrigger className="ld-more" aria-label={`Actions for ${file.name}`}><RiMoreLine /></DropdownTrigger>
         <DropdownPopover aria-label={`Actions for ${file.name}`} placement="bottom end" className="w-[160px]">
-          <DropdownItem onSelect={() => { setOpen(false); setViewing(true); }}><RiEyeLine />View</DropdownItem>
-          <DropdownDivider />
           <DropdownItem className="text-text-error-primary" onSelect={() => { setOpen(false); if (window.confirm(`Delete “${file.name}”? This action can’t be undone.`)) onRemove(); }}><RiDeleteBinLine />Delete</DropdownItem>
           <DropdownItem onSelect={() => { setOpen(false); download(); }}><RiDownloadLine />Download</DropdownItem>
         </DropdownPopover>
       </Dropdown>
     </td>
-    {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="lg" aria-label={`View ${file.name}`}>
+    {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="lg" overlayClassName="ld-right-drawer-overlay" className="ld-right-drawer-panel" aria-label={`View ${file.name}`}>
       <ModalHeader title={file.name} description={`${file.size} · Uploaded by ${firstName(file.by)} on ${file.when}`} />
       <ModalBody className="ld-document-preview">{file.previewUrl && file.type === "PDF" ? <iframe title={`Preview of ${file.name}`} src={file.previewUrl} /> : file.previewUrl && (file.type === "PNG" || file.type === "JPG") ? <img src={file.previewUrl} alt={file.name} /> : <div className="ld-document-preview-empty"><Icon /><strong>{file.name}</strong><span>{file.type} · {file.size}</span><p>Preview is unavailable for this invoice file.</p></div>}</ModalBody>
       <ModalFooter><Button variant="secondary" onClick={() => setViewing(false)}>Close</Button><Button leadingIcon={RiDownloadLine} onClick={download}>Download</Button></ModalFooter>
@@ -1475,8 +1426,8 @@ function InvoiceRow({ invoice, onRemove }: { invoice: Invoice; onRemove: () => v
     URL.revokeObjectURL(url);
   }
   return (
-    <tr>
-      <td><span className="ld-doc-file ld-invoice-file"><RiFileTextLine />{invoice.id}</span></td>
+    <tr className="ld-clickable-table-row" onClick={event => { if (event.target instanceof HTMLElement && event.target.closest("button")) return; setViewing(true); }}>
+      <td><button type="button" className="ld-doc-open" onClick={() => setViewing(true)}><span className="ld-doc-file ld-invoice-file"><RiFileTextLine />{invoice.id}</span></button></td>
       <td>{inr(invoice.amount)}</td>
       <td><span className={`ld-invoice-status is-${invoice.status.toLowerCase().replaceAll(" ", "-")}`}>{invoice.status}</span></td>
       <td className="ld-doc-when">{shortDate(invoice.date)}</td>
@@ -1484,15 +1435,13 @@ function InvoiceRow({ invoice, onRemove }: { invoice: Invoice; onRemove: () => v
         <Dropdown isOpen={open} onOpenChange={setOpen}>
           <DropdownTrigger className="ld-more" aria-label={`Actions for ${invoice.id}`}><RiMoreLine /></DropdownTrigger>
           <DropdownPopover aria-label={`Actions for ${invoice.id}`} placement="bottom end" className="w-[160px]">
-            <DropdownItem onSelect={() => { setOpen(false); setViewing(true); }}><RiEyeLine />View</DropdownItem>
-            <DropdownDivider />
             <DropdownItem className="text-text-error-primary" onSelect={() => { setOpen(false); if (window.confirm(`Delete invoice ${invoice.id}? This action can’t be undone.`)) onRemove(); }}><RiDeleteBinLine />Delete</DropdownItem>
             <DropdownDivider />
             <DropdownItem onSelect={() => { setOpen(false); download(); }}><RiDownloadLine />Download</DropdownItem>
           </DropdownPopover>
         </Dropdown>
       </td>
-      {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="md" aria-label={`View invoice ${invoice.id}`}>
+      {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="md" overlayClassName="ld-right-drawer-overlay" className="ld-right-drawer-panel" aria-label={`View invoice ${invoice.id}`}>
         <ModalHeader title={invoice.id} description="Invoice details for this enquiry" />
         <ModalBody><div className="ld-invoice-preview"><div><span>Opportunity</span><strong>{invoice.opportunityId}</strong></div><div><span>Issued on</span><strong>{shortDate(invoice.date)}</strong></div><div><span>Amount</span><strong>{inr(invoice.amount)}</strong></div><div><span>Status</span><strong>{invoice.status}</strong></div></div></ModalBody>
         <ModalFooter><Button variant="secondary" onClick={() => setViewing(false)}>Close</Button><Button leadingIcon={RiDownloadLine} onClick={download}>Download invoice</Button></ModalFooter>
@@ -1514,23 +1463,21 @@ function DocRow({ doc, onRemove }: { doc: EnquiryDoc; onRemove: () => void }) {
     if (!doc.previewUrl) URL.revokeObjectURL(url);
   }
   return (
-    <tr>
-      <td><span className={`ld-doc-file ld-doc-${doc.type.toLowerCase()}`}><Icon />{doc.name}</span></td>
+    <tr className="ld-clickable-table-row" onClick={event => { if (event.target instanceof HTMLElement && event.target.closest("button")) return; setViewing(true); }}>
+      <td><button type="button" className="ld-doc-open" onClick={() => setViewing(true)}><span className={`ld-doc-file ld-doc-${doc.type.toLowerCase()}`}><Icon />{doc.name}</span></button></td>
       <td>{doc.size}</td>
-      <td><span className="ld-doc-person"><Avatar size="sm" src={portraitFor(doc.by)} initials={initials(doc.by)} alt="" />{firstName(doc.by)}</span></td>
+      <td><span className="ld-doc-person"><Avatar size="sm" personName={doc.by} alt="" />{firstName(doc.by)}</span></td>
       <td className="ld-doc-when">{doc.when}</td>
       <td>
         <Dropdown isOpen={open} onOpenChange={setOpen}>
           <DropdownTrigger className="ld-more" aria-label={`Actions for ${doc.name}`}><RiMoreLine /></DropdownTrigger>
           <DropdownPopover aria-label={`Actions for ${doc.name}`} placement="bottom end" className="w-[160px]">
-            <DropdownItem onSelect={() => { setOpen(false); setViewing(true); }}><RiEyeLine />View</DropdownItem>
-            <DropdownDivider />
             <DropdownItem className="text-text-error-primary" onSelect={() => { setOpen(false); if (window.confirm(`Delete “${doc.name}”? This action can’t be undone.`)) onRemove(); }}><RiDeleteBinLine />Delete</DropdownItem>
             <DropdownItem onSelect={() => { setOpen(false); download(); }}><RiDownloadLine />Download</DropdownItem>
           </DropdownPopover>
         </Dropdown>
       </td>
-      {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="lg" aria-label={`View ${doc.name}`}>
+      {viewing && <Modal isOpen onOpenChange={isOpen => !isOpen && setViewing(false)} size="lg" overlayClassName="ld-right-drawer-overlay" className="ld-right-drawer-panel" aria-label={`View ${doc.name}`}>
         <ModalHeader title={doc.name} />
         <ModalBody className="ld-document-preview">
           {doc.previewUrl ? doc.type === "PNG" || doc.type === "JPG" ? <img src={doc.previewUrl} alt={doc.name} /> : <iframe title={`Preview of ${doc.name}`} src={doc.previewUrl} /> : <div className="ld-document-preview-empty"><Icon /><strong>{doc.name}</strong><span>{doc.type} · {doc.size}</span><p>Preview is unavailable for this sample document.</p></div>}

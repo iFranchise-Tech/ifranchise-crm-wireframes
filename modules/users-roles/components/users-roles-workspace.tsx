@@ -27,7 +27,6 @@ import "./users-roles.css";
 import { initialAudit, initialDepartments, initialDevices, initialRoles, initialUsers } from "../data";
 import { readReportAccessRules, writeReportAccessRules, type ReportAccessRule } from "../report-access";
 import { readActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
-import { portraitFor } from "../portrait";
 import { actions, modules, statuses, type Action, type Audit, type Device, type Role, type User } from "../types";
 
 const sections = ["Users", "Organization hierarchy", "Roles", "Report access", "Effective access", "Departments", "Teams", "Devices", "Audit history"] as const;
@@ -92,10 +91,6 @@ function isSection(value?: string): value is Section {
   return !!value && (sections as readonly string[]).includes(value);
 }
 
-function initials(name: string) {
-  return name.split(" ").slice(0, 2).map(part => part[0] || "").join("");
-}
-
 function avatarColor(name: string): AvatarColor {
   const sum = [...name].reduce((total, char) => total + char.charCodeAt(0), 0);
   return avatarColors[sum % avatarColors.length];
@@ -103,10 +98,6 @@ function avatarColor(name: string): AvatarColor {
 
 function statusPill(value: string) {
   return value === "Active" || value === "Approved" ? "ur-status-active" : undefined;
-}
-
-function photoFor(user: Pick<User, "name" | "avatar">) {
-  return user.avatar || portraitFor(user.name);
 }
 
 function readPhoto(file: File) {
@@ -220,10 +211,10 @@ function Toolbar({ children }: { children: ReactNode }) {
   return <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-separator-border p-3">{children}</div>;
 }
 
-function Person({ name, meta, detail, src }: { name: string; meta?: string; detail?: string; src?: string }) {
+function Person({ name, meta, detail }: { name: string; meta?: string; detail?: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <Avatar size="md" src={src || portraitFor(name)} alt="" initials={initials(name)} color={avatarColor(name)} />
+      <Avatar size="md" personName={name} alt="" color={avatarColor(name)} />
       <span className="min-w-0">
         <span className="block text-body-2-medium text-text-primary">{name}</span>
         {meta && <span className="block text-caption-1-regular text-text-secondary">{meta}</span>}
@@ -243,7 +234,7 @@ function HierarchyNode({ user, roleName, selectedId, onSelect }: {
     <article className={cx("ur-org-card flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border bg-background-primary-default p-2 shadow-xs", selectedId === user.id ? "border-accent-600 ring-2 ring-accent-50" : "border-border-button-default", user.id === "IF2024001" && "ur-org-ceo")}>
       <button type="button" className="flex w-full min-w-0 flex-col items-center gap-1.5 text-center outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" onClick={() => onSelect(user)} aria-label={`View details for ${user.name}`}>
         <span className="flex w-full min-w-0 items-center justify-center gap-2">
-          <Avatar size="lg" src={photoFor(user)} alt="" initials={initials(user.name)} color={avatarColor(user.name)} className="size-9 shrink-0 rounded-full" />
+          <Avatar size="lg" personName={user.name} alt="" color={avatarColor(user.name)} className="size-9 shrink-0 rounded-full" />
           <span className="flex min-w-0 flex-col items-start gap-0 whitespace-nowrap">
             <span className="max-w-full truncate text-body-2-medium text-text-primary">{user.name}</span>
             <span className="max-w-full truncate text-caption-1-regular text-text-secondary">{user.designation || roleName(user.roleId)}</span>
@@ -747,7 +738,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                     <TableRow columns={userColumns} className={rowClass}>
                       {(column: BoardColumn) => (
                         <TableCell>
-                          {column.id === "employee" && <Person name={user.name} meta={user.id} detail={user.designation} src={photoFor(user)} />}
+                          {column.id === "employee" && <Person name={user.name} meta={user.id} detail={user.designation} />}
                           {column.id === "role" && roleName(user.roleId)}
                           {column.id === "department" && <><span className="block">{user.department}</span>{user.team && <span className="block text-caption-1-regular text-text-tertiary">{user.team}</span>}</>}
                           {column.id === "status" && <Chip variant="subtle" color={statusColor(user.status)} className={statusPill(user.status)}>{user.status}</Chip>}
@@ -844,7 +835,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                     </div> : <div className="h-full overflow-auto" onScroll={hierarchyFade.onScroll}>
                       <Table className="ur-people" aria-label="Employee hierarchy list" onRowAction={key => setSelectedHierarchyId(String(key))}>
                         <TableHeader columns={reportColumns}>{(column: BoardColumn) => <TableColumn isRowHeader={column.isRowHeader}>{column.name}</TableColumn>}</TableHeader>
-                        <TableBody items={hierarchyUsers}>{user => <TableRow columns={reportColumns} className={rowClass}>{(column: BoardColumn) => <TableCell>{column.id === "employee" && <Person name={user.name} meta={user.id} detail={user.designation} src={photoFor(user)} />}{column.id === "department" && user.department}{column.id === "team" && (user.team || "—")}{column.id === "manager" && (managerName(user.manager) || "—")}{column.id === "manage" && <LinkButton onClick={event => { event.stopPropagation(); setError(""); setEditUser(user); }}>Edit</LinkButton>}</TableCell>}</TableRow>}</TableBody>
+                        <TableBody items={hierarchyUsers}>{user => <TableRow columns={reportColumns} className={rowClass}>{(column: BoardColumn) => <TableCell>{column.id === "employee" && <Person name={user.name} meta={user.id} detail={user.designation} />}{column.id === "department" && user.department}{column.id === "team" && (user.team || "—")}{column.id === "manager" && (managerName(user.manager) || "—")}{column.id === "manage" && <LinkButton onClick={event => { event.stopPropagation(); setError(""); setEditUser(user); }}>Edit</LinkButton>}</TableCell>}</TableRow>}</TableBody>
                       </Table>
                     </div>}
                     <ScrollFade progress={hierarchyFade.progress} surfaceClassName="from-background-secondary-default" />
@@ -856,7 +847,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                           <CloseButton aria-label="Close employee details" onClick={() => setSelectedHierarchyId(null)} />
                         </div>
                         <div className="flex justify-center">
-                          <Avatar size="lg" src={photoFor(selectedHierarchyUser)} alt="" initials={initials(selectedHierarchyUser.name)} color={avatarColor(selectedHierarchyUser.name)} className="ur-hierarchy-profile size-16 shrink-0 rounded-2xl" />
+                          <Avatar size="lg" personName={selectedHierarchyUser.name} alt="" color={avatarColor(selectedHierarchyUser.name)} className="ur-hierarchy-profile size-16 shrink-0 rounded-2xl" />
                         </div>
                         <div className="flex min-w-0 flex-col items-center gap-1">
                           <h3 className="text-headline-medium text-text-primary">{selectedHierarchyUser.name}{selectedHierarchyUser.id === "IF2024001" ? " (CEO)" : selectedHierarchyUser.id === "IF2024002" ? " (Co-Founder)" : ""}</h3>
@@ -1000,7 +991,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                       <TableRow columns={reportColumns}>
                         {(column: BoardColumn) => (
                           <TableCell>
-                            {column.id === "employee" && <Person name={user.name} src={photoFor(user)} />}
+                            {column.id === "employee" && <Person name={user.name} />}
                             {column.id === "department" && user.department}
                             {column.id === "team" && (user.team || "—")}
                             {column.id === "manager" && (managerName(user.manager) || "—")}
@@ -1033,7 +1024,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                         {(column: BoardColumn) => (
                           <TableCell>
                             {column.id === "device" && <><span className="block text-body-medium">{device.name}</span><span className="block text-caption-1-regular text-text-tertiary">{device.model} · {device.id}</span></>}
-                            {column.id === "employee" && (employee ? <Person name={employee.name} src={photoFor(employee)} /> : "Removed employee")}
+                            {column.id === "employee" && (employee ? <Person name={employee.name} /> : "Removed employee")}
                             {column.id === "software" && <><span className="block">{device.os}</span><span className="block text-caption-1-regular text-text-tertiary">App {device.app}</span></>}
                             {column.id === "sync" && device.synced}
                             {column.id === "status" && <Chip variant="subtle" color={statusColor(device.status)} className={statusPill(device.status)}>{device.status}</Chip>}
@@ -1098,7 +1089,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
           <Modal className="ur-dialog ur-person" isOpen onOpenChange={open => { if (!open) setDetail(null); }} size="md">
             <ModalHeader title={
               <span className="ur-person-id">
-                <Avatar size="lg" src={photoFor(detail)} alt="" initials={initials(detail.name)} color={avatarColor(detail.name)} className="ur-person-avatar size-14 shrink-0" />
+                <Avatar size="lg" personName={detail.name} alt="" color={avatarColor(detail.name)} className="ur-person-avatar size-14 shrink-0" />
                 <span className="flex min-w-0 flex-col items-start gap-1">
                   <span className="ur-person-name">{detail.name}</span>
                   <Chip variant="subtle" color={statusColor(detail.status)} className={cx("ur-person-status w-fit", statusPill(detail.status))}>{detail.status}</Chip>
@@ -1129,7 +1120,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
             <ModalBody>
               <form id="user-form" className="ur-user-form grid grid-cols-2 gap-3" onSubmit={saveUser}>
                 <div className="col-span-2 flex items-center gap-3">
-                  <Avatar size="lg" src={editUser.avatar || (editUser.name ? portraitFor(editUser.name) : undefined)} alt="" initials={initials(editUser.name || "NA")} color={avatarColor(editUser.name || "NA")} className="size-14" />
+                  <Avatar size="lg" personName={editUser.name || "Unknown person"} alt="" color={avatarColor(editUser.name || "Unknown person")} className="size-14" />
                   <label className="inline-flex cursor-pointer items-center rounded-full border border-border-button-default bg-background-primary-default px-3 py-1.5 text-body-2-medium text-text-primary">
                     Upload photo
                     <input type="file" accept="image/*" className="sr-only" onChange={event => {

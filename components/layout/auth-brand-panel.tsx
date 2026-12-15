@@ -9,14 +9,14 @@ const slides = [
     id: "collaboration",
     title: "Your franchise, connected.",
     description: "Bring leads, meetings and approvals into one clear view for your team.",
-    image: "/illustrations/crm-collaboration-refined.png",
+    image: "/illustrations/crm-collaboration-refined.webp",
     label: "Franchise collaboration",
   },
   {
     id: "security",
     title: "Secure access for your team",
     description: "An extra verification step helps protect your accounts and franchise data.",
-    image: "/illustrations/account-security.png",
+    image: "/illustrations/account-security.webp",
     label: "Account protection",
   },
 ] as const;

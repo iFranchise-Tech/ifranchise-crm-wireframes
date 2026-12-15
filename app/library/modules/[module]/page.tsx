@@ -4,9 +4,7 @@ import { crmModules } from "@/modules/screen-library/config/modules";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { Icon } from "@/modules/auth/components/icon";
 import { SecurityRoute } from "./security-route";
-import { ProductivityWorkspace } from "@/modules/productivity/components/productivity-workspace";
-import { ReportsWorkspace } from "@/modules/finance/components/reports-workspace";
-import { CallingWorkspace } from "@/modules/calling/components/calling-workspace";
+import { ModuleWorkspaceRoute } from "@/modules/screen-library/components/module-workspace-route";
 
 export function generateStaticParams() { return crmModules.map(module => ({ module: module.id })); }
 export async function generateMetadata({ params }: { params: Promise<{ module: string }> }) {
@@ -18,9 +16,10 @@ export default async function ModuleScopePage({ params, searchParams }: { params
   const module = crmModules.find(item => item.id === id);
   if (!module) notFound();
   if (id === "security") return <SecurityRoute view={query.view ?? "Overview"} />;
-  if (id === "productivity") return <ProductivityWorkspace view={query.view ?? "Overview"} />;
-  if (id === "reports") return <ReportsWorkspace view={query.view ?? "Overview"} />;
-  if (id === "calling") return <CallingWorkspace view={query.view ?? "Call Activity"} />;
+  if (["productivity", "reports", "calling"].includes(id)) {
+    const defaultView = id === "calling" ? "Call Activity" : "Overview";
+    return <ModuleWorkspaceRoute id={id} view={query.view ?? defaultView} />;
+  }
   const isOverview = query.view === "overview";
   const scopeHref = `/library/modules/${module.id}`;
   const overviewHref = `${scopeHref}?view=overview`;

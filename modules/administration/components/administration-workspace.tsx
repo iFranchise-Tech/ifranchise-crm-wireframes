@@ -24,7 +24,6 @@ import { cx } from "@/utils/cx";
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
 import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
 import { initialUsers, initialRoles } from "@/modules/users-roles/data";
-import { portraitFor } from "@/modules/users-roles/portrait";
 import type { User } from "@/modules/users-roles/types";
 import "./administration.css";
 
@@ -97,7 +96,6 @@ function DepartmentOrganizationChart() {
   const userById = new Map(initialUsers.map(user => [user.id, user]));
   const layout = layoutDepartmentOrganization(initialUsers, 960);
   const roleName = (roleId: string) => initialRoles.find(role => role.id === roleId)?.name || "Team member";
-  const initials = (name: string) => name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase();
   const listColumns: Column[] = [{ id: "Employee", name: "Employee" }, { id: "Department", name: "Department" }, { id: "Team", name: "Team" }, { id: "Manager", name: "Reports to" }, { id: "Designation", name: "Designation" }];
 
   return <section className={cx("admin-org-panel relative flex min-h-[30rem] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default", fullscreen && "fixed inset-4 z-40 bg-background-full shadow-xl")}>
@@ -141,7 +139,7 @@ function DepartmentOrganizationChart() {
         </svg>
         {layout.nodes.map(node => <article key={node.user.id} className="admin-org-positioned-node" style={{ left: node.x, top: node.y }}>
           <div className="flex h-full w-full min-w-0 items-center gap-2.5 rounded-2xl border border-border-button-default bg-background-primary-default p-2 shadow-xs">
-            <Avatar size="md" src={portraitFor(node.user.name)} alt="" initials={initials(node.user.name)} color="blue" className="size-10 shrink-0 rounded-full" />
+            <Avatar size="md" personName={node.user.name} alt="" color="blue" className="size-10 shrink-0 rounded-full" />
             <span className="min-w-0"><span className="block truncate text-body-2-medium text-text-primary">{node.user.name}</span><span className="block truncate text-caption-1-regular text-text-secondary">{node.user.designation || roleName(node.user.roleId)}</span><span className="block truncate text-caption-1-regular text-text-tertiary">{node.user.department} · {node.user.team || "General"}</span></span>
           </div>
         </article>)}

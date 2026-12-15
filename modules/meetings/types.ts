@@ -1,4 +1,5 @@
 import type { Enquiry } from "../leads/types";
+import type { MeetingConferenceProvider, MeetingSyncState } from "./integrations/types";
 
 export type Priority = "High" | "Medium" | "Low";
 export type CustomerRecord = { id: string; name: string; email: string; owner: string; brand: string; category: string; opportunityId?: string; snapshot?: Enquiry };
@@ -21,9 +22,13 @@ export type Minutes = {
 };
 export type Meeting = {
   id: string; recordId: string; opportunityId: string; title: string; category: MeetingCategory;
-  format: "Virtual" | "In person"; platform?: MeetingPlatform; assistant?: MeetingAssistant; summarizeCall?: boolean; captureActionItems?: boolean; assistLive?: boolean; startAt: string; duration: number; assignedTo: string;
+  format: "Virtual" | "In person"; platform?: MeetingPlatform; assistant?: MeetingAssistant; summarizeCall?: boolean; captureActionItems?: boolean; assistLive?: boolean;
+  /** ISO-8601 UTC instant. Convert to an IANA timezone only when displaying it. */ startAt: string;
+  duration: number; assignedTo: string;
   participants: string[]; manager: string; brandRepresentative: string; brandEmail: string; customerEmail: string;
-  agenda: string; remarks: string; location: string; address: string; meetLink: string;
+  agenda: string; remarks: string; location: string; address: string; meetingLink: string | null;
+  externalEventId: string | null; externalConferenceId: string | null; conferenceProvider: MeetingConferenceProvider;
+  syncState: MeetingSyncState; lastSyncedAt: string | null; addGoogleMeetConference: boolean;
   status: MeetingStatus; outcome: string; version: number; createdAt: string;
   minutes: Minutes[]; history: AuditEvent[];
 };
@@ -33,6 +38,6 @@ export type Reminder = { id: string; entityId: string; kind: "meeting" | "follow
 export type MeetingsState = { records: CustomerRecord[]; followUps: FollowUp[]; meetings: Meeting[]; settings: ReminderSettings; notifications: Reminder[] };
 export type MeetingProfile = { id: string; name: string; title: string; scope: "organization" | "team" | "own"; members: string[]; readOnly?: boolean; admin?: boolean };
 export type FollowUpDraft = Pick<FollowUp, "recordId" | "linkType" | "title" | "description" | "assignedTo" | "dueAt" | "priority" | "source">;
-export type MeetingDraft = Omit<Meeting, "id" | "status" | "outcome" | "version" | "createdAt" | "minutes" | "history">;
+export type MeetingDraft = Omit<Meeting, "id" | "status" | "outcome" | "version" | "createdAt" | "minutes" | "history" | "externalEventId" | "externalConferenceId" | "conferenceProvider" | "syncState" | "lastSyncedAt">;
 export type FollowUpAction = { type: "reschedule"; dueAt: string; reason: string } | { type: "reassign"; assignedTo: string; reason: string } | { type: "complete"; outcome: string } | { type: "cancel"; reason: string };
 export type MeetingAction = { type: "reschedule"; startAt: string; reason: string } | { type: "cancel" | "postpone"; reason: string } | { type: "outcome"; outcome: "Conducted" | "Customer did not attend" | "Internal participant did not attend" | "Customer requested rescheduling"; remarks: string } | { type: "minutes"; minutes: Omit<Minutes, "version" | "author" | "at" | "review"> } | { type: "review"; comment: string };

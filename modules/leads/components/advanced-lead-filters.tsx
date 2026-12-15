@@ -69,6 +69,9 @@ export function AdvancedLeadFilters({
   drawerClassName,
   drawerOverlayClassName,
   showFieldSearch = true,
+  showFieldSectionTitle = true,
+  showMatchRow = true,
+  simpleFiltersOnly = false,
   searchPlaceholder = "Find a field",
   contextFilters,
 }: {
@@ -90,6 +93,9 @@ export function AdvancedLeadFilters({
   drawerClassName?: string;
   drawerOverlayClassName?: string;
   showFieldSearch?: boolean;
+  showFieldSectionTitle?: boolean;
+  showMatchRow?: boolean;
+  simpleFiltersOnly?: boolean;
   searchPlaceholder?: string;
   contextFilters?: ReactNode;
 }) {
@@ -185,13 +191,13 @@ export function AdvancedLeadFilters({
 
       <div className="ld-filter-body-wrap"><div className="ld-filter-body" onScroll={scrollFade.onScroll}>
       {contextFilters}
-      {showFieldSearch ? <SearchField aria-label="Search filter fields" placeholder={searchPlaceholder} value={fieldSearch} onChange={setFieldSearch} className="ld-advanced-filter-search" fieldClassName="bg-background-primary-default" /> : null}
-      {showFieldSearch && fieldSearch && <div className="ld-filter-field-suggestions" aria-label="Matching filter fields">
+      {showFieldSearch && !simpleFiltersOnly ? <SearchField aria-label="Search filter fields" placeholder={searchPlaceholder} value={fieldSearch} onChange={setFieldSearch} className="ld-advanced-filter-search" fieldClassName="bg-background-primary-default" /> : null}
+      {showFieldSearch && !simpleFiltersOnly && fieldSearch && <div className="ld-filter-field-suggestions" aria-label="Matching filter fields">
         {filteredFields.slice(0, 5).map(field => <button type="button" key={field.id} onClick={() => { setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${Date.now()}`, field: field.id, operator: operators(field)[0], value: "" }] })); setFieldSearch(""); }}>{field.name}<RiAddLine aria-hidden="true" /></button>)}
         {!filteredFields.length && <span>No matching fields</span>}
       </div>}
 
-      {saved.length > 0 && <section className="ld-filter-section">
+      {!simpleFiltersOnly && saved.length > 0 && <section className="ld-filter-section">
         <div className="ld-filter-section-title"><h4>Saved filters</h4><span>{saved.length}/10</span></div>
         <div className="ld-saved-filters">
           {saved.map((filter, index) => <div className="ld-saved-filter-row" key={filter.id}>
@@ -204,12 +210,12 @@ export function AdvancedLeadFilters({
         </div>
       </section>}
 
-      <section className="ld-filter-section">
-        <div className="ld-filter-section-title"><h4>Filter by fields</h4><span>{draft.rules.length} {draft.rules.length === 1 ? "criterion" : "criteria"}</span></div>
-        <div className="ld-filter-match-row">
+      {!simpleFiltersOnly && <section className="ld-filter-section">
+        {showFieldSectionTitle && <div className="ld-filter-section-title"><h4>Filter by fields</h4><span>{draft.rules.length} {draft.rules.length === 1 ? "criterion" : "criteria"}</span></div>}
+        {showMatchRow && <div className="ld-filter-match-row">
           <span>Match</span>
           <span className="text-body-medium text-text-primary">All criteria</span>
-        </div>
+        </div>}
         <div className="ld-filter-rules">
           {draft.rules.map(rule => {
             const field = fields.find(item => item.id === rule.field) ?? fields[0];
@@ -235,19 +241,19 @@ export function AdvancedLeadFilters({
           <Button size="small" variant="secondary" leadingIcon={RiAddLine} disabled={draft.rules.length >= 25} onClick={() => setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${Date.now()}`, field: fields[0]?.id ?? "person", operator: operators(fields[0])[0], value: "" }] }))}>Add criteria</Button>
           <span>All criteria must match.</span>
         </div>
-      </section>
+      </section>}
 
-      <section className="ld-filter-save">
+      {!simpleFiltersOnly && <section className="ld-filter-save">
         {isSaving ? <div className="ld-filter-save-entry"><Input aria-label="Saved filter name" placeholder="Name this filter" value={saveName} onChange={setSaveName} maxLength={48} fieldClassName="border border-border-button-default bg-background-primary-default" /><Button size="small" onClick={saveCurrent} disabled={!saveName.trim() || saved.length >= 10}>Save</Button></div> : <Button size="small" variant="secondary" leadingIcon={RiSaveLine} onClick={() => setIsSaving(true)} disabled={saved.length >= 10}>Save current filter</Button>}
         {saved.length >= 10 && <span>You have reached the 10 saved filters per view limit.</span>}
-      </section>
+      </section>}
 
       </div><ScrollFade progress={scrollFade.progress} surfaceClassName="from-background-primary-default" /></div>
       <footer className="ld-advanced-filter-footer">
         <span>{countFor(draft)} matching {recordLabel}{activeFilterCount > 0 ? ` · ${activeFilterCount} filters applied` : ""}</span>
         <div>
           <Button size="small" variant="ghost" onClick={() => { setDraft(emptyFiltersFor(defaultField)); onClear(); }}>Clear</Button>
-          <Button size="small" onClick={() => apply(draft)}>Apply filters</Button>
+          {simpleFiltersOnly ? <Button size="small" onClick={onClose}>Done</Button> : <Button size="small" onClick={() => apply(draft)}>Apply filters</Button>}
         </div>
       </footer>
       {confirmationDialog}

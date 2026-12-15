@@ -10,42 +10,33 @@ import {
   RiArrowDownSLine,
   RiArrowLeftSLine,
   RiArrowRightSLine,
-  RiBuilding4Line,
   RiCalendarLine,
   RiCheckboxCircleLine,
   RiDeleteBinLine,
-  RiFlag2Line,
   RiFilter3Line,
   RiGlobalLine,
   RiGroupLine,
   RiInformationLine,
-  RiLineChartLine,
-  RiLoopRightLine,
   RiMailLine,
   RiMapPin2Line,
   RiMoreLine,
   RiPencilLine,
   RiPhoneLine,
-  RiPlayCircleLine,
   RiLayoutColumnLine,
-  RiBarChartBoxLine,
+  RiSearchLine,
   RiStarLine,
   RiStarFill,
-  RiStackLine,
   RiStickyNoteLine,
   RiStore2Line,
   RiTimeLine,
-  RiUser3Line,
   RiWhatsappLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { ColumnManagerModal } from "@/modules/screen-library/components/column-manager-modal";
 import { AdvancedLeadFilters } from "./advanced-lead-filters";
-import type { LeadAdvancedFilters, LeadFilterField } from "./advanced-lead-filters";
 import { activeCrmProfiles, readActiveCrmRole, readTableColumns, saveOrganizationTableColumns, savePersonalTableColumns } from "@/modules/screen-library/lib/table-columns";
 import { portalBrands } from "@/modules/brands/types";
-import { portraitFor } from "@/modules/users-roles/portrait";
 import { initialUsers } from "@/modules/users-roles/data";
 import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
@@ -70,6 +61,9 @@ import { EnquiryDetail } from "./enquiry-detail";
 import { SourceLeadsPanel } from "./source-leads-panel";
 import { cityOptions, LeadSelect, PhoneField, stateForCity, stateOptions, SuggestField } from "./lead-fields";
 import { useLeadFavourites } from "@/modules/leads/lib/use-lead-favourites";
+import { DateRangeFilter, isWithinDateRange } from "@/modules/shared/components/date-range-filter";
+import { canDemoProfileAccessLead, leadUrl, loadLeadDirectory, saveLeadDirectory } from "@/modules/leads/lib/lead-links";
+import { LeadAccessDenied } from "./lead-access-denied";
 import { initialActivities, initialEnquiries, initialSources, sourceLeads } from "../data";
 import {
   activityStatuses,
@@ -157,7 +151,6 @@ const heardColumns: Column[] = [
 
 const enquiryTabs: { id: (typeof categoryViews)[number]; label: string; icon: RemixiconComponentType }[] = [
   { id: "Franchise", label: "Franchise Enquiries", icon: RiStore2Line },
-  { id: "Brand expansion", label: "Brand Expansion Enquiries", icon: RiBuilding4Line },
 ];
 
 const salesCategories = ["Franchise", "Brand expansion"] as Category[];
@@ -270,10 +263,6 @@ function isEnquiryView(section: Section) {
   return section === "Enquiries" || (categoryViews as readonly string[]).includes(section);
 }
 
-function initials(name: string) {
-  return (name.trim()[0] ?? "").toUpperCase();
-}
-
 function shortName(name: string) {
   const parts = name.split(" ").filter(Boolean);
   if (parts.length < 2) return name;
@@ -307,90 +296,13 @@ function FilterSelect({ label, value, options, onChange, width = "w-[158px]" }: 
   );
 }
 
-function advancedFieldValue(enquiry: Enquiry, field: string): string {
-  const values: Record<string, string | undefined> = {
-    person: enquiry.name,
-    name: enquiry.name,
-    id: enquiry.id,
-    brand: enquiry.brand,
-    contactPerson: enquiry.contactPerson || enquiry.name,
-    industry: enquiry.industry || enquiry.focus,
-    position: enquiry.focus,
-    presence: enquiry.presence || enquiry.extra,
-    profile: enquiry.extra,
-    location: enquiry.city,
-    city: enquiry.city,
-    state: enquiry.state,
-    phone: enquiry.mobile,
-    email: enquiry.email,
-    leadSource: enquiry.originalSource,
-    enquiryType: enquiry.enquiryType || enquiry.category,
-    timeline: enquiry.timeline,
-    preferredLocation: enquiry.preferredLocation || enquiry.address,
-    campaign: enquiry.campaign,
-    website: enquiry.website,
-    qualification: enquiry.focus,
-    experience: enquiry.experience,
-    noticePeriod: enquiry.noticePeriod,
-    resume: enquiry.resume,
-    coverLetter: enquiry.coverLetter,
-    portfolio: enquiry.portfolio,
-    investment: enquiry.investment,
-    owner: enquiry.owner,
-    status: enquiry.status,
-    created: enquiry.received,
-  };
-  return values[field] ?? "";
-}
-
-function matchesLeadCriteria(enquiry: Enquiry, filters: LeadAdvancedFilters, fields: LeadFilterField[]) {
-  const fieldRules = filters.rules.filter(rule => rule.value || ["is empty", "is not empty"].includes(rule.operator));
-  const ruleMatches = fieldRules.map(rule => {
-    const actual = advancedFieldValue(enquiry, rule.field);
-    const expected = rule.value;
-    const left = actual.toLocaleLowerCase();
-    const right = expected.toLocaleLowerCase();
-    const field = fields.find(item => item.id === rule.field);
-    if (rule.operator === "is empty") return !actual.trim();
-    if (rule.operator === "is not empty") return Boolean(actual.trim());
-    if (field?.type === "date") {
-      const actualDate = new Date(actual);
-      const expectedDate = new Date(`${expected}T00:00:00`);
-      if (Number.isNaN(actualDate.getTime()) || Number.isNaN(expectedDate.getTime())) return false;
-      if (rule.operator === "before") return actualDate < expectedDate;
-      if (rule.operator === "after") return actualDate > expectedDate;
-      return actualDate.toDateString() === expectedDate.toDateString();
-    }
-    switch (rule.operator) {
-      case "is": return left === right;
-      case "is not": return left !== right;
-      case "does not contain": return !left.includes(right);
-      case "starts with": return left.startsWith(right);
-      default: return left.includes(right);
-    }
-  });
-  return !ruleMatches.length || ruleMatches.every(Boolean);
-}
-
-function Stat({ icon: Icon, value, label, tone, onClick }: { icon: RemixiconComponentType; value: string | number; label: string; tone: string; onClick?: () => void }) {
-  return (
-    <button type="button" className={cx("ld-stat", `ld-tone-${tone}`)} onClick={onClick}>
-      <span className="ld-stat-icon"><Icon /></span>
-      <span className="min-w-0">
-        <strong>{value}</strong>
-        <em>{label}</em>
-      </span>
-    </button>
-  );
-}
-
-function Person({ name, meta, photo }: { name: string; meta: string; photo?: string }) {
+function Person({ name, secondary }: { name: string; secondary?: string }) {
   return (
     <span className="flex items-center gap-3">
-      <Avatar size="md" src={photo} initials={initials(name)} alt="" className={photo ? undefined : "ld-initials"} />
+      <Avatar size="md" personName={name} alt="" />
       <span className="min-w-0">
         <span className="block truncate text-body-2-medium text-text-primary">{name}</span>
-        <span className="block truncate text-caption-1-regular text-text-tertiary">{meta}</span>
+        {secondary && <span className="block truncate text-caption-1-regular text-text-tertiary">{secondary}</span>}
       </span>
     </span>
   );
@@ -399,7 +311,7 @@ function Person({ name, meta, photo }: { name: string; meta: string; photo?: str
 function Assignee({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-2">
-      <Avatar size="sm" src={portraitFor(name)} initials={initials(name)} alt="" />
+      <Avatar size="sm" personName={name} alt="" />
       <span className="truncate text-body-2-regular">{firstName(name)}</span>
     </span>
   );
@@ -484,7 +396,7 @@ function leadColumnValue(item: Enquiry, id: string) {
   return String(row[key] ?? "");
 }
 
-export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: string; enquiryId?: string }) {
+export function LeadsWorkspace({ view = "Enquiries", enquiryId, leadUid }: { view?: string; enquiryId?: string; leadUid?: string }) {
   const router = useRouter();
   const activityScrollFade = useScrollFade();
   const section = isSection(view) ? view : "Enquiries";
@@ -494,6 +406,8 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   const role = accessRoles.find(item => item.id === roleId) ?? accessRoles[0];
   const { state: meetingRecords, ready: meetingRecordsReady } = useMeetings();
   const [enquiries, setEnquiries] = useState(initialEnquiries);
+  const [enquiriesReady, setEnquiriesReady] = useState(false);
+  const [leadAccess, setLeadAccess] = useState<"none" | "checking" | "allowed" | "denied">(enquiryId || leadUid ? "checking" : "none");
   const [activities, setActivities] = useState(initialActivities);
   const [activitiesReady, setActivitiesReady] = useState(false);
   const [sources, setSources] = useState(crmSources);
@@ -501,6 +415,9 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   const [status, setStatus] = useState("All statuses");
   const [brand, setBrand] = useState("All brands");
   const [location, setLocation] = useState("All locations");
+  const [investment, setInvestment] = useState("All investment capacities");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [activityKind, setActivityKind] = useState("All types");
   const [related, setRelated] = useState("All enquiries");
   const [assignee, setAssignee] = useState("All people");
@@ -525,13 +442,11 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   const [pendingDelete, setPendingDelete] = useState<{ name: string; run: () => void } | null>(null);
   const [columnManagerOpen, setColumnManagerOpen] = useState(false);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
-  const [advancedFilters, setAdvancedFilters] = useState<LeadAdvancedFilters | null>(null);
   const [otherFiltersOpen, setOtherFiltersOpen] = useState(false);
   const [columnIds, setColumnIds] = useState<string[]>([]);
   const [columnSort, setColumnSort] = useState<{ id: string; direction: Exclude<ColumnSortDirection, null> } | null>(null);
   const [frozenColumn, setFrozenColumn] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [showOverview, setShowOverview] = useState(false);
   const [favouritesOnly, setFavouritesOnly] = useState(false);
   const { favouriteIds, toggleFavourite } = useLeadFavourites(roleId);
 
@@ -548,6 +463,15 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
       window.removeEventListener("storage", syncProfile);
     };
   }, []);
+
+  useEffect(() => {
+    setEnquiries(loadLeadDirectory());
+    setEnquiriesReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (enquiriesReady) saveLeadDirectory(enquiries);
+  }, [enquiries, enquiriesReady]);
 
   useEffect(() => {
     try {
@@ -580,16 +504,17 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
 
   useEffect(() => {
     setQuery("");
-    setShowOverview(false);
     setFavouritesOnly(false);
     setStatus("All statuses");
     setBrand("All brands");
     setLocation("All locations");
+    setInvestment("All investment capacities");
+    setDateFrom("");
+    setDateTo("");
     setActivityKind("All types");
     setRelated("All enquiries");
     setAssignee("All people");
     setSourceKind("All types");
-    setAdvancedFilters(null);
     setAdvancedFiltersOpen(false);
     setOtherFiltersOpen(false);
     setSelected(new Set());
@@ -598,30 +523,55 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   }, [section]);
 
   useEffect(() => {
+    if (leadUid || enquiryId) return;
+    if (section === "Enquiries") return;
     if (section === "Activity" || section === "Sources") {
-      if (!role.sections.includes(section)) router.replace(`/library/modules/leads?view=${encodeURIComponent(role.categories[0])}${enquiryId ? `&enquiry=${encodeURIComponent(enquiryId)}` : ""}`);
+      if (!role.sections.includes(section)) router.replace(`/library/modules/leads?view=${encodeURIComponent(role.categories[0])}`);
       return;
     }
     const category = activeCategory && role.categories.includes(activeCategory) ? activeCategory : role.categories[0];
-    if (section !== category) router.replace(`/library/modules/leads?view=${encodeURIComponent(category)}${enquiryId ? `&enquiry=${encodeURIComponent(enquiryId)}` : ""}`);
-  }, [role, section, activeCategory, router, enquiryId]);
+    if (section !== category) router.replace(`/library/modules/leads?view=${encodeURIComponent(category)}`);
+  }, [role, section, activeCategory, router, enquiryId, leadUid]);
 
   useEffect(() => { setPage(1); }, [query, status, brand, location, activityKind, related, assignee, sourceKind, roleId, favouritesOnly]);
 
   const scopedEnquiries = useMemo(() => enquiries.filter(item => item.category !== "Job" && role.categories.includes(item.category)), [enquiries, role]);
   useEffect(() => {
-    if (!enquiryId) return;
-    const enquiry = enquiries.find(item => item.id === enquiryId);
-    if (enquiry) {
-      setOpen(enquiry);
+    if (!enquiryId && !leadUid) return;
+    if (!enquiriesReady) return;
+    const enquiry = leadUid
+      ? enquiries.find(item => item.uid === leadUid)
+      : enquiries.find(item => item.id === enquiryId);
+    let target = enquiry;
+    if (!target && enquiryId && meetingRecordsReady) {
+      const linked = meetingRecords.records.find(item => item.id === enquiryId);
+      const active = meetingProfiles.find(item => item.id === readActiveCrmRole().id);
+      if (linked && (!active || !canViewRecord(active, linked))) {
+        setLeadAccess("denied");
+        return;
+      }
+      target = linked?.snapshot;
+    }
+    if (!target) {
+      if (!enquiryId || meetingRecordsReady) setLeadAccess("denied");
       return;
     }
-    if (!meetingRecordsReady) return;
-    const linked = meetingRecords.records.find(item => item.id === enquiryId);
-    const active = meetingProfiles.find(item => item.id === readActiveCrmRole().id);
-    if (linked && (!active || !canViewRecord(active, linked))) return;
-    if (linked?.snapshot) setOpen(linked.snapshot);
-  }, [enquiryId, enquiries, meetingRecords.records, meetingRecordsReady, section]);
+    if (!canDemoProfileAccessLead(readActiveCrmRole(), target)) {
+      setOpen(null);
+      setLeadAccess("denied");
+      return;
+    }
+    if (enquiryId && !target.uid) {
+      target = { ...target, uid: crypto.randomUUID() };
+      const migratedTarget = target;
+      setEnquiries(current => current.some(item => item.id === migratedTarget.id)
+        ? current.map(item => item.id === migratedTarget.id ? migratedTarget : item)
+        : [...current, migratedTarget]);
+    }
+    if (enquiryId && target.uid) router.replace(leadUrl(target.uid));
+    setOpen(target);
+    setLeadAccess("allowed");
+  }, [enquiryId, leadUid, enquiries, enquiriesReady, meetingRecords.records, meetingRecordsReady, roleId, router]);
   const activityFeed = useMemo(() => {
     const existingIds = new Set(activities.map(activity => activity.id));
     const formatDate = (value: string) => {
@@ -667,7 +617,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
         createdBy: item.assignedTo,
         assignedTo: item.assignedTo,
         createdAt: item.createdAt,
-        meetLink: item.meetLink,
+        meetLink: item.meetingLink ?? "",
       }));
     return [...activities, ...followUps, ...meetings].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   }, [activities, meetingRecords.followUps, meetingRecords.meetings]);
@@ -704,47 +654,27 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
     ? columnKind === "Brand expansion" ? brandAvailableColumns : franchiseAvailableColumns
     : (section === "Activity" ? activityColumns : sourceColumns).filter(column => column.id !== "actions");
   const configurableColumnDefs = availableColumnDefs.filter(column => column.id !== "select" && column.id !== "actions");
-  const advancedFilterFields = useMemo<LeadFilterField[]>(() => {
-    const selectOptions: Record<string, string[]> = {
-      brand: [...new Set(scopedEnquiries.map(item => item.brand).filter((value): value is string => Boolean(value)))],
-      city: [...new Set(scopedEnquiries.map(item => item.city).filter((value): value is string => Boolean(value)))],
-      location: [...new Set(scopedEnquiries.map(item => item.city).filter((value): value is string => Boolean(value)))],
-      state: [...new Set(scopedEnquiries.map(item => item.state).filter((value): value is string => Boolean(value)))],
-      owner: [...new Set(scopedEnquiries.map(item => item.owner).filter((value): value is string => Boolean(value)))],
-      status: [...new Set(scopedEnquiries.map(item => item.status))],
-      leadSource: [...new Set(scopedEnquiries.map(item => item.originalSource).filter((value): value is string => Boolean(value)))],
-      enquiryType: [...new Set(scopedEnquiries.map(item => item.enquiryType || item.category).filter((value): value is string => Boolean(value)))],
-      investment: [...new Set(scopedEnquiries.map(item => item.investment).filter((value): value is string => Boolean(value)))],
-      timeline: [...new Set(scopedEnquiries.map(item => item.timeline).filter((value): value is string => Boolean(value)))],
-      experience: [...new Set(scopedEnquiries.map(item => item.experience).filter((value): value is string => Boolean(value)))],
-      noticePeriod: [...new Set(scopedEnquiries.map(item => item.noticePeriod).filter((value): value is string => Boolean(value)))],
-    };
-    const selectFields = new Set(Object.keys(selectOptions));
-    return [
-      { id: "id", name: "Enquiry ID", type: "text" },
-      ...configurableColumnDefs.map(column => ({
-        id: column.id,
-        name: column.name,
-        type: column.id === "created" ? "date" as const : selectFields.has(column.id) ? "select" as const : "text" as const,
-        options: selectOptions[column.id],
-      })),
-    ];
-  }, [configurableColumnDefs, scopedEnquiries]);
+  const investmentOptions = [...new Set(visiblePool.map(item => item.investment).filter(value => value && value !== "—"))];
   const matchingEnquiryPool = useMemo(() => scopedEnquiries.filter(enquiry => {
-    const text = `${enquiry.name} ${enquiry.brand} ${enquiry.city} ${enquiry.owner} ${enquiry.id} ${enquiry.mobile} ${enquiry.email}`.toLowerCase();
+    const text = Object.entries(enquiry)
+      .filter(([key, value]) => key !== "id" && (typeof value === "string" || typeof value === "number"))
+      .map(([, value]) => value)
+      .join(" ")
+      .toLowerCase();
     return text.includes(query.toLowerCase())
       && (!activeCategory || enquiry.category === activeCategory)
       && (!favouritesOnly || favouriteIds.has(enquiry.id))
       && (status === "All statuses" || enquiry.status === status)
       && (brand === "All brands" || enquiry.brand === brand)
-      && (location === "All locations" || enquiry.city === location);
-  }), [scopedEnquiries, query, activeCategory, status, brand, location, favouritesOnly, favouriteIds]);
-  const visibleEnquiries = useMemo(() => matchingEnquiryPool.filter(enquiry => !advancedFilters || matchesLeadCriteria(enquiry, advancedFilters, advancedFilterFields)).sort((a, b) => columnSort ? leadColumnValue(a, columnSort.id).localeCompare(leadColumnValue(b, columnSort.id), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1) : 0), [matchingEnquiryPool, advancedFilters, advancedFilterFields, columnSort]);
+      && (location === "All locations" || enquiry.city === location)
+      && (investment === "All investment capacities" || enquiry.investment === investment)
+      && isWithinDateRange(enquiry.received, dateFrom, dateTo);
+  }), [scopedEnquiries, query, activeCategory, status, brand, location, investment, dateFrom, dateTo, favouritesOnly, favouriteIds]);
+  const visibleEnquiries = useMemo(() => [...matchingEnquiryPool].sort((a, b) => columnSort ? leadColumnValue(a, columnSort.id).localeCompare(leadColumnValue(b, columnSort.id), undefined, { numeric: true, sensitivity: "base" }) * (columnSort.direction === "asc" ? 1 : -1) : 0), [matchingEnquiryPool, columnSort]);
   const enquiryPage = slicePage(visibleEnquiries, page);
   const selectedIds = [...selected].filter(id => visibleEnquiries.some(item => item.id === id));
-  const advancedFilterCount = advancedFilters ? advancedFilters.rules.filter(rule => rule.value || ["is empty", "is not empty"].includes(rule.operator)).length : 0;
   const activeFilterCount = enquiryView
-    ? advancedFilterCount + Number(query.trim() !== "") + Number(status !== "All statuses") + Number(brand !== "All brands") + Number(location !== "All locations") + Number(favouritesOnly)
+    ? Number(query.trim() !== "") + Number(status !== "All statuses") + Number(brand !== "All brands") + Number(location !== "All locations") + Number(investment !== "All investment capacities") + Number(Boolean(dateFrom || dateTo)) + Number(favouritesOnly)
     : section === "Activity"
       ? Number(query.trim() !== "") + Number(activityKind !== "All types") + Number(related !== "All enquiries") + Number(assignee !== "All people") + Number(status !== "All statuses")
       : Number(query.trim() !== "") + Number(sourceKind !== "All types") + Number(status !== "All statuses");
@@ -772,8 +702,8 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   }
   function exportSelectedEnquiries(ids: string[]) {
     const rows = scopedEnquiries.filter(enquiry => ids.includes(enquiry.id));
-    const headers = ["Enquiry ID", "Category", "Full Name", "Mobile Number", "Email Address", "City", "State", "Interested Brand / Position", "Status", "Assigned Employee", "Lead Source", "Created On"];
-    downloadXlsx(`ifranchise-leads-${new Date().toISOString().slice(0, 10)}.xlsx`, "Leads", [headers, ...rows.map(enquiry => [enquiry.id, enquiry.category, enquiry.name, enquiry.mobile, enquiry.email, enquiry.city, enquiry.state, enquiry.brand, enquiry.status, enquiry.owner, enquiry.originalSource, enquiry.received])]);
+    const headers = ["Category", "Full Name", "Mobile Number", "Email Address", "City", "State", "Interested Brand / Position", "Status", "Assigned Employee", "Lead Source", "Created On"];
+    downloadXlsx(`ifranchise-leads-${new Date().toISOString().slice(0, 10)}.xlsx`, "Leads", [headers, ...rows.map(enquiry => [enquiry.category, enquiry.name, enquiry.mobile, enquiry.email, enquiry.city, enquiry.state, enquiry.brand, enquiry.status, enquiry.owner, enquiry.originalSource, enquiry.received])]);
   }
   function saveEnquiry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -796,6 +726,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
     const brand = kind === "Franchise" ? (draftEnquiryType === "General franchise enquiry" ? "General franchise enquiry" : value("brand")) : kind === "Brand expansion" ? name : value("position");
     const next: Enquiry = {
       id: `ENQ-${2400 + enquiries.length + 1}`,
+      uid: crypto.randomUUID(),
       category: kind,
       name,
       mobile: value("mobile"),
@@ -866,12 +797,22 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   }
 
   const leadActivities = open ? activityFeed.filter(activity => activity.enquiryId === open.id) : [];
-  const heading = open ? open.id : section === "Activity" ? "Activities" : section === "Sources" ? "Lead Sources" : enquiryTabs.find(tab => tab.id === section)?.label ?? "Enquiries";
+  const heading = open ? "Lead Details" : section === "Activity" ? "Activities" : section === "Sources" ? "Lead Sources" : enquiryTabs.find(tab => tab.id === section)?.label ?? "Enquiries";
   const description = enquiryView
     ? "Manage all incoming franchise and brand expansion enquiries."
     : section === "Activity"
       ? "Track calls, meetings, emails, follow-ups and notes."
       : "Manage and track all the channels that bring enquiries into iFranchise.";
+
+  function openLead(lead: Enquiry) {
+    if (lead.uid) {
+      router.push(leadUrl(lead.uid));
+      return;
+    }
+    saveLeadDirectory(enquiries);
+    const refreshed = loadLeadDirectory().find(item => item.id === lead.id);
+    if (refreshed?.uid) router.push(leadUrl(refreshed.uid));
+  }
 
   const nav = (
     <nav className="review-navigation ld-side-nav">
@@ -882,6 +823,9 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
       {role.sections.includes("Sources") && <Link className="review-overview-link" href="/library/modules/leads?view=Sources" aria-current={section === "Sources" ? "page" : undefined}><RiGlobalLine aria-hidden="true" />Sources</Link>}
     </nav>
   );
+
+  if (leadAccess === "checking") return <div className="ld-access-loading" aria-label="Checking lead access" />;
+  if (leadAccess === "denied") return <LeadAccessDenied />;
 
   return (
     <DirectionProvider locale="en-US">
@@ -894,7 +838,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
               owners={owners}
               contacts={[...enquiries.map(item => ({ name: item.name, email: item.email })), ...initialUsers.map(item => ({ name: item.name, email: item.email }))]}
               canDelete={role.canDelete}
-              onBack={() => setOpen(null)}
+              onBack={() => leadUid ? router.push(`/library/modules/leads?view=${encodeURIComponent(open.category)}`) : setOpen(null)}
               onSave={patch => {
                 setEnquiries(list => list.map(item => item.id === open.id ? { ...item, ...patch } : item));
                 setOpen(current => current && current.id === open.id ? { ...current, ...patch } : current);
@@ -978,7 +922,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
           ) : (
           <div className="contents">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
+            {!enquiryView && <div className="flex min-w-0 flex-col gap-1">
               <h2 className="m-0 flex items-center gap-1 text-title-2-medium text-text-primary">
                 {heading}
                 {section === "Sources" && (
@@ -989,9 +933,13 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                 )}
               </h2>
               <p className="m-0 text-body-regular text-text-secondary">{description}</p>
-            </div>
+            </div>}
+            {enquiryView && <div className="min-w-[220px] flex-1">
+              <SearchField aria-label="Search enquiries" placeholder="Search enquiries, customers, brands…" value={query} onChange={setQuery} className="w-full" fieldClassName="border border-border-button-default bg-background-primary-default" />
+            </div>}
             <div className="flex flex-wrap items-center gap-2">
-              <IconButton icon={RiBarChartBoxLine} aria-label="Quick overview" title="Quick overview" aria-expanded={showOverview} aria-controls="lead-quick-overview" className={cx(showOverview && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setShowOverview(current => !current)} />
+              {enquiryView && <FilterSelect label="Enquiry type" value={activeCategory ?? "All enquiry types"} onChange={value => router.push(`/library/modules/leads?view=${encodeURIComponent(value === "All enquiry types" ? "Enquiries" : value)}`)} options={["All enquiry types", ...role.categories]} width="w-[190px]" />}
+              {enquiryView && <Button className="ld-favourites-list-button" size="small" variant={favouritesOnly ? "primary" : "secondary"} leadingIcon={favouritesOnly ? RiStarFill : RiStarLine} aria-pressed={favouritesOnly} onClick={() => { setFavouritesOnly(current => !current); setSelected(new Set()); }}>Favourites ({favouritesCount})</Button>}
               <IconButton icon={RiFilter3Line} aria-label={activeFilterCount ? `Filters (${activeFilterCount})` : "Filters"} title={activeFilterCount ? `Filters (${activeFilterCount})` : "Filters"} aria-expanded={enquiryView ? advancedFiltersOpen : otherFiltersOpen} onClick={() => enquiryView ? setAdvancedFiltersOpen(true) : setOtherFiltersOpen(true)} className={cx((activeFilterCount > 0 || (enquiryView ? advancedFiltersOpen : otherFiltersOpen)) && "border-accent-600 bg-accent-50 text-accent-700")} />
               <IconButton icon={RiLayoutColumnLine} aria-label="Customize columns" title="Customize columns" onClick={() => setColumnManagerOpen(true)} />
             {enquiryView && <Button leadingIcon={RiAddLine} onClick={() => { setDraftCategory(activeCategory && role.categories.includes(activeCategory) ? activeCategory : role.categories[0]); setDraftEnquiryType("Specific brand"); setDraftCity(""); setDraftState(""); setAdding(true); }}>Add Enquiry</Button>}
@@ -999,38 +947,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
             </div>
           </div>
 
-          {showOverview && enquiryView && (
-            <div id="lead-quick-overview" role="region" aria-label="Quick overview" className="ld-stats shrink-0">
-              <Stat icon={RiUser3Line} value={visibleEnquiries.length} label="Total Enquiries" tone="purple" onClick={() => setStatus("All statuses")} />
-              <Stat icon={RiStackLine} value={visibleEnquiries.filter(item => item.status === "New").length} label="New" tone="purple" onClick={() => setStatus(current => current === "New" ? "All statuses" : "New")} />
-              <Stat icon={RiLoopRightLine} value={visibleEnquiries.filter(item => item.status === "In Progress").length} label="In Progress" tone="yellow" onClick={() => setStatus(current => current === "In Progress" ? "All statuses" : "In Progress")} />
-              <Stat icon={RiCheckboxCircleLine} value={visibleEnquiries.filter(item => item.status === "Qualified").length} label="Qualified" tone="green" onClick={() => setStatus(current => current === "Qualified" ? "All statuses" : "Qualified")} />
-              <Stat icon={RiFlag2Line} value={visibleEnquiries.filter(item => item.status === "Converted").length} label="Converted" tone="blue" onClick={() => setStatus(current => current === "Converted" ? "All statuses" : "Converted")} />
-            </div>
-          )}
-          {showOverview && section === "Activity" && (
-            <div id="lead-quick-overview" role="region" aria-label="Quick overview" className="ld-stats shrink-0">
-              <Stat icon={RiStackLine} value={visibleActivities.length} label="Total Activities" tone="purple" onClick={() => setActivityKind("All types")} />
-              <Stat icon={RiPhoneLine} value={visibleActivities.filter(item => item.kind === "call").length} label="Calls" tone="purple" onClick={() => setActivityKind(current => current === "Calls" ? "All types" : "Calls")} />
-              <Stat icon={RiCalendarLine} value={visibleActivities.filter(item => item.kind === "meeting").length} label="Meetings" tone="purple" onClick={() => setActivityKind(current => current === "Meetings" ? "All types" : "Meetings")} />
-              <Stat icon={RiMailLine} value={visibleActivities.filter(item => item.kind === "email").length} label="Emails" tone="purple" onClick={() => setActivityKind(current => current === "Emails" ? "All types" : "Emails")} />
-              <Stat icon={RiTimeLine} value={visibleActivities.filter(item => item.kind === "follow-up" && item.type !== "Other Communication").length} label="Follow-ups" tone="purple" onClick={() => setActivityKind(current => current === "Follow-ups" ? "All types" : "Follow-ups")} />
-            </div>
-          )}
-          {showOverview && section === "Sources" && (
-            <div id="lead-quick-overview" role="region" aria-label="Quick overview" className="ld-stats ld-stats-4 shrink-0">
-              <Stat icon={RiStackLine} value={sources.length} label="Total Sources" tone="purple" onClick={() => { setStatus("All statuses"); setSourceKind("All types"); }} />
-              <Stat icon={RiPlayCircleLine} value={sources.filter(item => item.active).length} label="Active Sources" tone="green" onClick={() => setStatus(current => current === "Active" ? "All statuses" : "Active")} />
-              <Stat icon={RiGroupLine} value={leadTotal.toLocaleString("en-IN")} label="Total Leads" tone="purple" onClick={() => setSourceView({ name: "All", rows: sourceLeads })} />
-              <Stat icon={RiLineChartLine} value={conversion(convertedTotal, leadTotal)} label="Conversion Rate" tone="green" onClick={() => setRateText(`Conversion rate is converted leads divided by total leads. Across every source that is ${convertedTotal.toLocaleString("en-IN")} converted from ${leadTotal.toLocaleString("en-IN")} leads, which is ${conversion(convertedTotal, leadTotal)}.`) } />
-            </div>
-          )}
-
           <Panel>
-            {enquiryView && <div className="flex shrink-0 items-center gap-2 border-b border-separator-border px-3 py-2" role="group" aria-label="Enquiry lists">
-              <Button size="small" variant={favouritesOnly ? "ghost" : "primary"} aria-pressed={!favouritesOnly} onClick={() => { setFavouritesOnly(false); setSelected(new Set()); }}>All enquiries</Button>
-              <Button className="ld-favourites-list-button" size="small" variant={favouritesOnly ? "primary" : "ghost"} leadingIcon={favouritesOnly ? RiStarFill : RiStarLine} aria-pressed={favouritesOnly} onClick={() => { setFavouritesOnly(true); setSelected(new Set()); }}>Favourites ({favouritesCount})</Button>
-            </div>}
             {enquiryView && selectedIds.length > 0 && (
               <div className="ld-bulk">
                 <span className="text-body-2-medium">{selectedIds.length} selected</span>
@@ -1047,7 +964,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
             <div className={cx("ld-record-content relative", section === "Activity" && "ld-scroll-fit")}>
             <div className={cx("ld-scroll", section === "Activity" && "ld-activity-scroll")} onScroll={section === "Activity" ? activityScrollFade.onScroll : undefined}>
               {enquiryView && (
-                <Table key={`${role.id}:${columnScope}:${visibleColumnIds.join(",")}`} aria-label="Enquiries" onRowAction={key => setOpen(scopedEnquiries.find(enquiry => enquiry.id === String(key)) || null)}>
+                <Table size="sm" key={`${role.id}:${columnScope}:${visibleColumnIds.join(",")}`} aria-label="Enquiries" onRowAction={key => { const enquiry = scopedEnquiries.find(item => item.id === String(key)); if (enquiry) openLead(enquiry); }}>
                   <TableHeader columns={tableColumns}>
                     {(column: Column) => (
                       <TableColumn textValue={column.name} isRowHeader={column.isRowHeader} aria-label={column.id === "favourite" ? "Favourite" : undefined} className={cx(column.id === "status" && "ld-status-heading", column.id === "favourite" && "ld-favourite-cell", frozenColumn === column.id && "ld-frozen-column")}>
@@ -1062,7 +979,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                           <TableCell className={cx(column.id === "status" && "ld-status-cell", column.id === "favourite" && "ld-favourite-cell", frozenColumn === column.id && "ld-frozen-column")}>
                             {column.id === "select" && <TableSelectionCheckbox label={`Select ${enquiry.name}`} isSelected={enquiry.__selected === true} onChange={isSelected => setSelected(current => { const next = new Set(current); isSelected ? next.add(enquiry.id) : next.delete(enquiry.id); return next; })} />}
                             {column.id === "favourite" && <IconButton size="small" icon={favouriteIds.has(enquiry.id) ? RiStarFill : RiStarLine} aria-label={`${favouriteIds.has(enquiry.id) ? "Remove" : "Add"} ${enquiry.name} ${favouriteIds.has(enquiry.id) ? "from" : "to"} favourites`} aria-pressed={favouriteIds.has(enquiry.id)} title={favouriteIds.has(enquiry.id) ? "Remove from favourites" : "Add to favourites"} className="ld-favourite-button border-0 bg-transparent text-foreground-icon-secondary shadow-none" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleFavourite(enquiry.id); }} />}
-                            {column.id === "person" && <Person name={enquiry.name} meta={enquiry.id} />}
+                            {column.id === "person" && <Person name={enquiry.name} />}
                             {column.id === "brand" && enquiry.brand}
                             {column.id === "contactPerson" && (enquiry.contactPerson || enquiry.name)}
                             {column.id === "industry" && enquiry.focus}
@@ -1097,7 +1014,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                               <EnquiryActions
                                 label={enquiry.name}
                                 canDelete={role.canDelete}
-                                onView={() => setOpen(enquiry)}
+                                onView={() => openLead(enquiry)}
                                 onEdit={() => setEditing(enquiry)}
                                 onAssign={() => { setAssignOwner(enquiry.owner); setAssignIds([enquiry.id]); }}
                                 onStatus={() => { setStatusChoice(""); setStatusIds([enquiry.id]); }}
@@ -1116,7 +1033,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                 <Table key={`${role.id}:${columnScope}:${visibleColumnIds.join(",")}`} aria-label="Activities" className="ld-activity-table" containerClassName="ld-activity-list-table" onRowAction={key => {
                   const activity = activityFeed.find(item => item.id === String(key));
                   const enquiry = enquiries.find(item => item.id === activity?.enquiryId);
-                  if (enquiry) setOpen(enquiry);
+                  if (enquiry) openLead(enquiry);
                 }}>
                   <TableHeader columns={dataColumns}>{(column: Column) => <TableColumn isRowHeader={column.isRowHeader} className={column.id === "status" ? "ld-status-heading" : undefined}>{column.name}</TableColumn>}</TableHeader>
                   <TableBody items={activityPage.rows}>
@@ -1136,7 +1053,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                                   </span>
                                 </span>
                               )}
-                              {column.id === "enquiry" && enquiry && <Person name={enquiry.name} meta={`${enquiry.id} · ${enquiry.category}`} />}
+                              {column.id === "enquiry" && enquiry && <Person name={enquiry.name} secondary={enquiry.category} />}
                               {column.id === "owner" && <Assignee name={activity.assignedTo || activity.createdBy} />}
                               {column.id === "due" && <span className="ld-due">{activity.due ? <><RiCalendarLine />{activity.due}</> : "—"}</span>}
                               {column.id === "status" && <StatusPill status={activity.status} />}
@@ -1186,7 +1103,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
                 </Table>
               )}
 
-              {enquiryView && !visibleEnquiries.length && <Empty title={favouritesOnly ? "No favourite enquiries found" : "No enquiries found"} detail={favouritesOnly ? "Star an enquiry to save it here, or adjust your filters." : "Try another name, status, brand or city."} />}
+              {enquiryView && !visibleEnquiries.length && <Empty title={favouritesOnly ? "No favourite enquiries found" : "No enquiries found"} detail={favouritesOnly ? "Star an enquiry to save it here, or adjust your filters." : "Try another name, status, brand or city."} illustration={favouritesOnly ? RiStarLine : RiSearchLine} />}
               {section === "Activity" && !visibleActivities.length && <Empty title="No activity found" detail="Try another enquiry, person or status." />}
               {section === "Sources" && !visibleSources.length && <Empty title="No sources found" detail="Try another name, type or status." />}
               {enquiryView && visibleEnquiries.length > 0 && <Pager page={enquiryPage.current} pages={enquiryPage.pages} onPage={setPage} label={`Showing ${enquiryPage.start}–${enquiryPage.end} of ${visibleEnquiries.length} enquiries`} />}
@@ -1197,25 +1114,26 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
             {section === "Activity" && <ScrollFade progress={activityScrollFade.progress} surfaceClassName="from-background-primary-default" />}
             {advancedFiltersOpen && enquiryView && <AdvancedLeadFilters
               id="lead-advanced-filters"
-              initialFilters={advancedFilters}
-              title="Advanced filters"
-              description="Choose the enquiries to show."
+              title="Filters"
+              description="Narrow enquiries by status, brand, location, date, and investment."
               recordLabel="enquiries"
-              searchPlaceholder="Find a field"
-              fields={advancedFilterFields}
+              fields={[]}
+              simpleFiltersOnly
+              showFieldSearch={false}
               scope={columnScope}
               userId={role.id}
               resultCount={visibleEnquiries.length}
-              countFor={filters => matchingEnquiryPool.filter(enquiry => matchesLeadCriteria(enquiry, filters, advancedFilterFields)).length}
+              countFor={() => matchingEnquiryPool.length}
               activeFilterCount={activeFilterCount}
               contextFilters={<div className="ld-filter-context-grid">
-                <label className="ld-filter-context-field"><span>Search enquiries</span><SearchField aria-label="Search enquiries" placeholder="Name, ID, brand or location" value={query} onChange={setQuery} className="w-full" fieldClassName="border border-border-button-default bg-background-primary-default" /></label>
                 <label className="ld-filter-context-field"><span>Status</span><FilterSelect width="w-full" label="Status" value={status} onChange={setStatus} options={["All statuses", "New", "In Progress", "Qualified", "Converted"]} /></label>
                 {showBrandFilter && <label className="ld-filter-context-field"><span>Interested brand</span><FilterSelect width="w-full" label="Interested brand" value={brand} onChange={setBrand} options={["All brands", ...brandsInView]} /></label>}
                 <label className="ld-filter-context-field"><span>Location</span><FilterSelect width="w-full" label="Location" value={location} onChange={setLocation} options={["All locations", ...citiesInView]} /></label>
+                <label className="ld-filter-context-field"><span>Investment capacity</span><FilterSelect width="w-full" label="Investment capacity" value={investment} onChange={setInvestment} options={["All investment capacities", ...investmentOptions]} /></label>
+                <DateRangeFilter className="ld-filter-context-wide" label="Created date range" startDate={dateFrom} endDate={dateTo} onChange={(from, to) => { setDateFrom(from); setDateTo(to); }} />
               </div>}
-              onApply={filters => { setAdvancedFilters(filters); setPage(1); }}
-              onClear={() => { setAdvancedFilters(null); setQuery(""); setStatus("All statuses"); setBrand("All brands"); setLocation("All locations"); setFavouritesOnly(false); setPage(1); }}
+              onApply={() => setPage(1)}
+              onClear={() => { setQuery(""); setStatus("All statuses"); setBrand("All brands"); setLocation("All locations"); setInvestment("All investment capacities"); setDateFrom(""); setDateTo(""); setFavouritesOnly(false); setPage(1); }}
               onClose={() => setAdvancedFiltersOpen(false)}
             />}
             {!enquiryView && <Modal isOpen={otherFiltersOpen} onOpenChange={setOtherFiltersOpen} size="md" className="ld-filter-drawer" overlayClassName="ld-filter-overlay" aria-label={`${section} filters`}>
@@ -1433,7 +1351,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
         {sourceView && <SourceLeadsPanel name={sourceView.name} rows={sourceView.rows.filter(row => role.categories.includes(row.category))} categories={role.categories} mark={<SourceMark name={sourceView.name} />} onClose={() => setSourceView(null)} onOpenLead={row => {
           const existing = enquiries.find(item => item.id === row.code) ?? enquiries.find(item => item.name === row.name && item.originalSource === row.source);
           setSourceView(null);
-          if (existing && role.categories.includes(existing.category)) setOpen(existing);
+          if (existing && role.categories.includes(existing.category)) openLead(existing);
         }} />}
 
         {rateText && (
@@ -1458,6 +1376,10 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId }: { view?: strin
   );
 }
 
-function Empty({ title, detail }: { title: string; detail: string }) {
-  return <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 py-16 text-center"><h3 className="text-headline-medium text-text-primary">{title}</h3><p className="text-body-regular text-text-secondary">{detail}</p></div>;
+function Empty({ title, detail, illustration: Illustration }: { title: string; detail: string; illustration?: RemixiconComponentType }) {
+  return <div className={cx("ld-empty-state flex flex-1 flex-col items-center justify-center gap-1 px-6 py-12 text-center", Illustration && "ld-empty-illustrated")}>
+    {Illustration && <div className="ld-empty-illustration-art" aria-hidden="true"><span className="ld-empty-illustration-ring" /><Illustration /><i /><b /></div>}
+    <h3 className="text-headline-medium text-text-primary">{title}</h3>
+    <p className="text-body-regular text-text-secondary">{detail}</p>
+  </div>;
 }

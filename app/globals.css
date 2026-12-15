@@ -1,13 +1,5 @@
-@import "tailwindcss";
 @import "./tokens.css";
 @import "./auth-scene.css";
-@import "../modules/pipeline/components/sales-pipeline.css";
-
-/* BoardUI's theme is imported first. Restate the sans family here so the
-   later Tailwind entry does not replace Inter with the default stack. */
-@theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-}
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { width: 100%; min-width: 0; }
@@ -354,6 +346,10 @@ button:disabled { cursor: not-allowed; }
 .review-toolbar { display: flex; min-width: 0; align-items: center; gap: 20px; padding: 0 25px; border-bottom: 1px solid #e5dfed; background: #fff; }
 .review-profile-trigger { display: inline-flex; flex: none; min-width: 0; max-width: min(280px, 32vw); align-items: center; gap: 10px; padding: 5px 10px 5px 6px; border: 1px solid var(--color-border-button-default); border-radius: 999px; background: var(--color-background-primary-default); color: var(--color-text-primary); }
 .review-profile-trigger:hover { background: var(--color-background-secondary-hover); }
+.review-sidebar-account { flex: none; padding: 10px 14px 0; }
+.review-sidebar-account .review-profile-trigger { display: flex; width: 100%; max-width: 100%; }
+.review-sidebar-account .review-profile-trigger > svg:last-child { margin-inline-start: auto; }
+.review-toolbar-profile { display: none; }
 .review-profile-copy { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; line-height: 1.2; }
 .review-profile-copy strong { max-width: 190px; overflow: hidden; color: var(--color-text-primary); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .review-profile-copy > span { max-width: 190px; overflow: hidden; color: var(--color-text-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
@@ -501,6 +497,8 @@ button:disabled { cursor: not-allowed; }
   .scope-heading h2 { font-size: 14px; line-height: 1.6; }
   .review-shell { display: block; height: 100svh; }
   .review-sidebar { display: none; }
+  .review-sidebar-account { display: none; }
+  .review-toolbar-profile { display: inline-flex; }
   .review-workspace { height: 100%; grid-template-rows: 63px minmax(0, 1fr); }
   .review-menu-button { display: inline-flex; }
   .review-toolbar { padding: 0 13px; gap: 9px; }

@@ -1,10 +1,8 @@
 "use client";
 
-import { downloadXlsx } from "@/modules/shared/xlsx-export";
-
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useDeleteConfirmation } from "@/components/base/modal/use-delete-confirmation";
 import { CalendarDate } from "@internationalized/date";
 import {
@@ -12,6 +10,8 @@ import {
   RiArrowLeftLine,
   RiArrowLeftSLine,
   RiArrowRightSLine,
+  RiArrowRightLine,
+  RiArrowUpSLine,
   RiAddLine,
   RiArchiveLine,
   RiCalendarLine,
@@ -42,6 +42,9 @@ import {
   RiStarFill,
   RiStarLine,
   RiStackLine,
+  RiPushpinLine,
+  RiUnpinLine,
+  RiSubtractLine,
   RiSparklingLine,
   RiTimeLine,
   RiTrophyLine,
@@ -55,9 +58,9 @@ import { Dropdown, DropdownDivider, DropdownItem, DropdownPopover, DropdownTrigg
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
-import { portraitFor } from "@/modules/users-roles/portrait";
 import { Select as BoardSelect, SelectItem } from "@/components/base/select/select";
 import { cx } from "@/utils/cx";
+import { brandPortalHref, type BrandPortalView } from "../brand-routes";
 import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
 import { DateRangeFilter, isWithinDateRange } from "@/modules/shared/components/date-range-filter";
 import {
@@ -95,7 +98,7 @@ const views = [
   { id: "Opportunities", label: "Opportunities" },
   { id: "Meetings", label: "Meetings" },
   { id: "Deals", label: "Deals" },
-  { id: "Invoices", label: "Invoices & Documents" },
+  { id: "Invoices", label: "Payouts" },
   { id: "Reports", label: "Reports" },
   { id: "Notifications", label: "Notifications" },
   { id: "Users", label: "Users" },
@@ -125,7 +128,7 @@ const brandGallery: Record<BrandId, BrandGalleryTile[]> = {
     { title: "Made to be discovered", detail: "A fresh retail perspective", position: "33.333% 100%" },
   ],
   rasturi: [
-    { title: "Crafted in color", detail: "Rasturi Creations · Indian ethnic wear", position: "66.667% 33.333%" },
+    { title: "Crafted in color", detail: "Kasturi Creations by Style Saga · Women's ethnic wear", position: "66.667% 33.333%" },
     { title: "Details with a story", detail: "Woven texture · Golden accents", position: "33.333% 33.333%" },
     { title: "Tradition, worn forward", detail: "Modern occasionwear", position: "0% 33.333%" },
   ],
@@ -140,7 +143,7 @@ const brandGallery: Record<BrandId, BrandGalleryTile[]> = {
     { title: "A table full of favorites", detail: "Made for sharing", position: "0% 100%" },
   ],
   g: [
-    { title: "Big flavor, made fresh", detail: "Bigguys · Burgers from the grill", position: "0% 66.667%" },
+    { title: "Big flavor, made fresh", detail: "Bigguys Wings & More · Wings and burgers", position: "0% 66.667%" },
     { title: "A signature stack", detail: "Bold bites · Golden fries", position: "100% 33.333%" },
     { title: "Made for sharing", detail: "A table full of favorites", position: "0% 100%" },
   ],
@@ -165,7 +168,7 @@ const brandGallery: Record<BrandId, BrandGalleryTile[]> = {
     { title: "Make a lasting first impression", detail: "A distinct presence on every street", position: "0% 33.333%" },
   ],
   lassi: [
-    { title: "A cooler kind of classic", detail: "Lassi No Cafe International", position: "66.667% 100%" },
+    { title: "A cooler kind of classic", detail: "Lassi N Cafe", position: "66.667% 100%" },
     { title: "A refreshing favorite", detail: "Indian flavors · Café moments", position: "100% 66.667%" },
     { title: "A little more to savor", detail: "Made for a brighter day", position: "100% 0%" },
   ],
@@ -197,11 +200,6 @@ const paymentColor: Record<PaymentStatus, ChipColor> = {
 
 function asView(view?: string): ViewId {
   return views.some(item => item.id === view) ? view as ViewId : "Overview";
-}
-
-function initials(name: string) {
-  const parts = name.split(" ").filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase();
 }
 
 function maskOpportunityEmail(email?: string) {
@@ -241,18 +239,20 @@ function stamp() {
   return "16 Nov 2026, 10:30 AM";
 }
 
-export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: string; focus?: string }) {
+export function BrandWorkspace({ brandId: routeBrandId, view, stage, focus }: { brandId?: BrandId; view?: string; stage?: string; focus?: string }) {
   const router = useRouter();
-  const section = asView(view);
+  const boardScrollFade = useScrollFade();
+  const [section, setSection] = useState<ViewId>(() => asView(view));
+  const [activeFocus, setActiveFocus] = useState(focus);
   const [userId, setUserId] = useState(initialUsers[0].id);
-  const [brandId, setBrandId] = useState<BrandId>(initialUsers[0].brandId);
+  const [brandId, setBrandId] = useState<BrandId>(routeBrandId ?? initialUsers[0].brandId);
   const [brandOpen, setBrandOpen] = useState(false);
-  const [pipelineHover, setPipelineHover] = useState<Stage | null>(null);
   const [people, setPeople] = useState(initialUsers);
   const [meetings, setMeetings] = useState(initialMeetings);
   const [notices, setNotices] = useState(initialNotices);
   const [audits, setAudits] = useState(initialAudits);
   const [range, setRange] = useState("Last 30 Days");
+  const [payoutPeriod, setPayoutPeriod] = useState("All time");
   const [query, setQuery] = useState("");
   const [oppStage, setOppStage] = useState(stage && stages.includes(stage as Stage) ? stage : "All stages");
   const [model, setModel] = useState("All models");
@@ -268,11 +268,22 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
   const [openId, setOpenId] = useState<string | null>(null);
   const [showOpportunityOverview, setShowOpportunityOverview] = useState(false);
   const [listFiltersOpen, setListFiltersOpen] = useState(false);
+  const [tableSort, setTableSort] = useState<{ column: string; direction: "asc" | "desc" } | null>(null);
   const [docTab, setDocTab] = useState<"Invoices" | "Documents">("Invoices");
 
   const user = people.find(item => item.id === userId) ?? initialUsers[0];
   const brand = portalBrands.find(item => item.id === brandId)!;
   const admin = user.role === "Brand Admin";
+
+  useEffect(() => {
+    setSection(asView(view));
+    setActiveFocus(focus);
+    if (routeBrandId) {
+      setBrandId(routeBrandId);
+      const nextUser = initialUsers.find(person => person.brandId === routeBrandId && person.status === "Active");
+      if (nextUser) setUserId(nextUser.id);
+    }
+  }, [routeBrandId, view, focus]);
 
   useEffect(() => {
     const picked = stage && stages.includes(stage as Stage) ? stage : "";
@@ -282,19 +293,18 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
 
   useEffect(() => {
     setPage(1);
-    setOpenId(focus && (section === "Opportunities" || section === "Deals") ? focus : null);
-  }, [brand.id, query, oppStage, model, oppLocation, oppDateFrom, oppDateTo, dealStage, dealPayment, dealLocation, dealClosureFrom, dealClosureTo, section, focus]);
+    setOpenId(activeFocus && (section === "Opportunities" || section === "Deals") ? activeFocus : null);
+  }, [brand.id, query, oppStage, model, oppLocation, oppDateFrom, oppDateTo, dealStage, dealPayment, dealLocation, dealClosureFrom, dealClosureTo, section, activeFocus]);
 
   useEffect(() => {
-    if (focus?.startsWith("DOC-")) setDocTab("Documents");
-    if (focus?.startsWith("INV-")) setDocTab("Invoices");
-  }, [focus]);
+    if (activeFocus?.startsWith("DOC-")) setDocTab("Documents");
+    if (activeFocus?.startsWith("INV-")) setDocTab("Invoices");
+  }, [activeFocus]);
 
   function go(next: ViewId, extra?: { stage?: string; focus?: string }) {
-    const params = new URLSearchParams({ view: next });
-    if (extra?.stage) params.set("stage", extra.stage);
-    if (extra?.focus) params.set("focus", extra.focus);
-    router.push(`/library/modules/brands?${params}`);
+    setSection(next);
+    setActiveFocus(extra?.focus);
+    router.push(brandPortalHref(brand.id, next as BrandPortalView, extra), { scroll: false });
   }
 
   function record(action: string, related: string) {
@@ -331,9 +341,15 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
       && haystack.includes(query.trim().toLowerCase());
   });
   const tableRows = section === "Deals" ? deals : searched;
+  const sortedTableRows = tableSort ? [...tableRows].sort((a, b) => {
+    const left = opportunitySortValue(a, tableSort.column);
+    const right = opportunitySortValue(b, tableSort.column);
+    const order = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: "base" });
+    return tableSort.direction === "asc" ? order : -order;
+  }) : tableRows;
   const pages = Math.max(1, Math.ceil(tableRows.length / pageSize));
   const safePage = Math.min(page, pages);
-  const visibleRows = tableRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const visibleRows = sortedTableRows.slice((safePage - 1) * pageSize, safePage * pageSize);
   const meetingPool = brandMeetings.slice().sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 
   const summary = brand.id === "emori"
@@ -343,42 +359,95 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
         paid: brandInvoices.filter(item => item.status === "Paid").reduce((sum, item) => sum + item.amount, 0),
         pending: brandInvoices.filter(item => item.status !== "Paid").reduce((sum, item) => sum + item.amount, 0),
       };
+  const activeBrandOpps = brandOpps.filter(item => item.stage !== "Won" && item.stage !== "Lost" && inRange(item.created, range));
+  const leadRangeOpps = brandOpps.filter(item => inRange(item.created, range));
+  const leadStatusSegments = [
+    { key: "active", label: "Active", count: activeBrandOpps.length },
+    { key: "won", label: "Won", count: leadRangeOpps.filter(item => item.stage === "Won").length },
+    { key: "lost", label: "Lost", count: leadRangeOpps.filter(item => item.stage === "Lost").length },
+  ];
+  const leadStatusTotal = leadStatusSegments.reduce((total, item) => total + item.count, 0);
+  const leadActivePercent = leadStatusTotal ? Math.round(activeBrandOpps.length / leadStatusTotal * 100) : 0;
+  const leadTrendRows = activeBrandOpps.slice().sort((a, b) => a.created.localeCompare(b.created));
+  const leadTrendEnd = Date.parse(`${reviewDate}T00:00:00Z`);
+  const leadTrendStart = leadTrendRows.length ? Date.parse(`${leadTrendRows[0].created}T00:00:00Z`) : leadTrendEnd - 30 * 86_400_000;
+  const leadTrendSpan = Math.max(leadTrendEnd - leadTrendStart, 6 * 86_400_000);
+  const trendMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const leadTrendPoints = Array.from({ length: 7 }, (_, index) => {
+    const timestamp = leadTrendStart + leadTrendSpan * index / 6;
+    const date = new Date(timestamp);
+    return {
+      label: `${trendMonths[date.getUTCMonth()]} ${date.getUTCDate()}`,
+      count: leadTrendRows.filter(item => Date.parse(`${item.created}T00:00:00Z`) <= timestamp).length,
+    };
+  });
+  const leadTrendMax = Math.max(4, Math.ceil(Math.max(...leadTrendPoints.map(item => item.count), 1) / 4) * 4);
+  const leadTrendCoords = leadTrendPoints.map((item, index) => ({
+    ...item,
+    x: 58 + index * (500 / (leadTrendPoints.length - 1)),
+    y: 150 - item.count / leadTrendMax * 122,
+  }));
+  const leadTrendLine = leadTrendCoords.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`;
+    const previous = leadTrendCoords[index - 1];
+    const midpoint = (previous.x + point.x) / 2;
+    return `${path} C ${midpoint} ${previous.y}, ${midpoint} ${point.y}, ${point.x} ${point.y}`;
+  }, "");
+  const leadTrendArea = `${leadTrendLine} L 558 150 L 58 150 Z`;
+  const leadRingCircumference = 2 * Math.PI * 46;
+  const leadDonutSegments = leadStatusSegments.map((segment, index) => ({
+    ...segment,
+    length: leadStatusTotal ? segment.count / leadStatusTotal * leadRingCircumference : 0,
+    offset: leadStatusSegments.slice(0, index).reduce((total, item) => total + (leadStatusTotal ? item.count / leadStatusTotal * leadRingCircumference : 0), 0),
+  }));
+  const recentBrandOpps = brandOpps
+    .filter(item => item.created.slice(0, 7) === reviewDate.slice(0, 7))
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .slice(0, 3);
+  const currentPayoutMonth = reviewDate.slice(0, 7);
+  const payoutMonthKeys = Array.from({ length: 8 }, (_, index) => {
+    const month = dateFromISO(`${currentPayoutMonth}-01`);
+    month.setMonth(month.getMonth() - (7 - index));
+    return isoFromDate(month).slice(0, 7);
+  });
+  const payoutMonthSummary = payoutMonthKeys.map(month => ({
+    key: month,
+    month: new Intl.DateTimeFormat("en", { month: "short" }).format(new Date(`${month}-01T12:00:00`)),
+    amount: brandInvoices.filter(item => item.date.startsWith(month)).reduce((total, item) => total + item.amount, 0),
+  }));
+  const selectedPayoutMonth = payoutPeriod === "This Month" ? currentPayoutMonth : payoutPeriod === "All time" ? null : payoutPeriod;
+  const previousPayoutMonthDate = dateFromISO(`${selectedPayoutMonth ?? currentPayoutMonth}-01`);
+  previousPayoutMonthDate.setDate(1);
+  previousPayoutMonthDate.setMonth(previousPayoutMonthDate.getMonth() - 1);
+  const previousPayoutMonth = isoFromDate(previousPayoutMonthDate).slice(0, 7);
+  const payoutSummaryAmount = selectedPayoutMonth
+    ? brandInvoices.filter(item => item.date.startsWith(selectedPayoutMonth)).reduce((total, item) => total + item.amount, 0)
+    : summary.total;
+  const payoutGrowthCurrent = selectedPayoutMonth
+    ? brandInvoices.filter(item => item.date.startsWith(selectedPayoutMonth)).reduce((total, item) => total + item.amount, 0)
+    : 0;
+  const payoutGrowthPrevious = selectedPayoutMonth
+    ? brandInvoices.filter(item => item.date.startsWith(previousPayoutMonth)).reduce((total, item) => total + item.amount, 0)
+    : 0;
+  const payoutGrowthPercent = payoutGrowthPrevious
+    ? Math.round((payoutGrowthCurrent - payoutGrowthPrevious) / payoutGrowthPrevious * 100)
+    : null;
 
   function count(stageName: Stage, source = ranged) {
     return source.filter(item => item.stage === stageName).length;
-  }
-
-  function handlePipelinePointerMove(event: PointerEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const dx = event.clientX - (rect.left + rect.width / 2);
-    const dy = event.clientY - (rect.top + rect.height / 2);
-    const radius = Math.hypot(dx, dy);
-    if (radius < rect.width * 0.34 || radius > rect.width * 0.5 || brandOpps.length === 0) {
-      setPipelineHover(null);
-      return;
-    }
-
-    const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 450) % 360;
-    const target = angle / 360 * brandOpps.length;
-    let offset = 0;
-    for (const stageName of stages) {
-      const next = offset + brandOpps.filter(item => item.stage === stageName).length;
-      if (target >= offset && target < next) {
-        setPipelineHover(stageName);
-        return;
-      }
-      offset = next;
-    }
-    setPipelineHover(null);
   }
 
   const heading = open ? open.id : views.find(item => item.id === section)?.label ?? "Overview";
 
   const nav = (
     <nav className="review-navigation bp-side" aria-label="Brand Portal">
-      {views.map(item => (
-        <Link key={item.id} className="review-overview-link" href={`/library/modules/brands?view=${item.id}`} aria-current={section === item.id ? "page" : undefined}>
-          {item.id === "Overview" ? <RiHomeLine /> : item.id === "Opportunities" ? <RiStackLine /> : item.id === "Meetings" ? <RiCalendarLine /> : item.id === "Deals" ? <RiTrophyLine /> : item.id === "Invoices" ? <RiFileTextLine /> : item.id === "Reports" ? <RiBarChartLine /> : item.id === "Notifications" ? <RiNotification3Line /> : <RiGroupLine />}
+      {views.filter(item => item.id !== "Deals" && item.id !== "Notifications").map(item => (
+        <Link key={item.id} className="review-overview-link" href={brandPortalHref(brand.id, item.id as BrandPortalView)} onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          go(item.id);
+        }} aria-current={section === item.id ? "page" : undefined}>
+          {item.id === "Overview" ? <RiHomeLine /> : item.id === "Opportunities" ? <RiStackLine /> : item.id === "Meetings" ? <RiCalendarLine /> : item.id === "Invoices" ? <RiFileTextLine /> : item.id === "Reports" ? <RiBarChartLine /> : <RiGroupLine />}
           <span>{item.label}</span>
         </Link>
       ))}
@@ -386,7 +455,9 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
   );
 
   return (
-    <ReviewShell className="bp-shell" moduleName="Brand Portal" icon="building" subtitle={brand.name} overviewHref="/library/modules/brands?view=Overview" title={heading} navigation={nav} sidebarAccount={
+    <ReviewShell className={cx("bp-shell", brand.id === "odette" && "bp-brand-odette", brand.id === "freshco" && "bp-brand-freshco", brand.id === "biggies" && "bp-brand-biggies", brand.id === "lassi" && "bp-brand-lassi", brand.id === "franco" && "bp-brand-franco", brand.id === "rasturi" && "bp-brand-kasturi", brand.id === "g" && "bp-brand-bigguys", brand.id === "original" && "bp-brand-original", brand.id === "downing" && "bp-brand-downing", brand.id === "avenue" && "bp-brand-avenue", brand.id === "fusion" && "bp-brand-fusion")} moduleName="Brand Portal" icon="building" subtitle={brand.name} overviewHref={brandPortalHref(brand.id, "Overview")} title={heading} navigation={nav} hideToolbarTitle hideProfileSwitcher hideAllModulesLink toolbarStart={
+      <Input aria-label="Search leads, brands, or reports" placeholder="Search leads, brands, or reports..." value={query} onChange={setQuery} leadingIcon={RiSearchLine} className="bp-global-search" fieldClassName="bp-global-search-field" />
+    } sidebarAccount={
       <Dropdown isOpen={brandOpen} onOpenChange={setBrandOpen}>
         <DropdownTrigger className="bp-brand-switch-trigger" aria-label={`Choose brand account. Current brand: ${brand.name}`}>
           <span className="bp-brand-switch-logo">{brand.logo ? <img src={brand.logo} alt="" /> : <strong>{brand.name.slice(0, 2).toUpperCase()}</strong>}</span>
@@ -396,7 +467,7 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
         <DropdownPopover aria-label="Choose a brand to explore" placement="bottom end" className="bp-brand-switch-popover w-[292px]">
           <div className="bp-brand-switch-title"><strong>Explore brands</strong><small>Select a brand to view its portal</small></div>
           <DropdownDivider />
-          {portalBrands.map(item => <DropdownItem key={item.id} selected={item.id === brand.id} onSelect={() => { setBrandId(item.id); const nextUser = people.find(person => person.brandId === item.id && person.status === "Active"); if (nextUser) setUserId(nextUser.id); setOpenId(null); setBrandOpen(false); }}><span className="bp-brand-option-logo">{item.logo ? <img src={item.logo} alt="" /> : <strong>{item.name.slice(0, 2).toUpperCase()}</strong>}</span><span className="bp-brand-option-copy"><strong>{item.name}</strong><small>{item.industry}</small></span></DropdownItem>)}
+          {portalBrands.filter(item => item.id !== "brew").map(item => <DropdownItem key={item.id} selected={item.id === brand.id} onSelect={() => { setBrandId(item.id); setSection("Overview"); setActiveFocus(undefined); setQuery(""); const nextUser = people.find(person => person.brandId === item.id && person.status === "Active"); if (nextUser) setUserId(nextUser.id); setOpenId(null); setBrandOpen(false); router.push(brandPortalHref(item.id, "Overview"), { scroll: false }); }}><span className="bp-brand-option-logo">{item.logo ? <img src={item.logo} alt="" /> : <strong>{item.name.slice(0, 2).toUpperCase()}</strong>}</span><span className="bp-brand-option-copy"><strong>{item.name}</strong><small>{item.industry}</small></span></DropdownItem>)}
         </DropdownPopover>
       </Dropdown>
     } controls={
@@ -404,11 +475,13 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
         <button className="bp-top-icon bp-top-bell" type="button" aria-label={`${unread} unread notifications`} title="Notifications" onClick={() => go("Notifications")}><RiNotification3Line />{unread > 0 && <i>{unread}</i>}</button>
         <Dropdown>
           <DropdownTrigger className="bp-toolbar-profile" aria-label={`Profile menu for ${user.name}`}>
-            <span className="bp-profile-avatar" data-brand-theme={brand.theme}>{initials(user.name)}</span>
+            <Avatar size="md" personName={user.name} alt="" className="bp-profile-avatar" data-brand-theme={brand.theme} />
+            <span className="bp-toolbar-profile-copy"><strong>{user.name}</strong><small>{user.role === "Brand Admin" ? "Brand Admin" : "Brand Representative"}</small></span>
+            <RiArrowDownSLine aria-hidden="true" />
           </DropdownTrigger>
           <DropdownPopover aria-label="Profile options" placement="bottom end" className="bp-profile-popover w-[260px]" dialogClassName="gap-1">
             <div className="bp-profile-menu-heading">
-              <span className="bp-profile-avatar is-menu" data-brand-theme={brand.theme}>{initials(user.name)}</span>
+              <Avatar size="md" personName={user.name} alt="" className="bp-profile-avatar is-menu" data-brand-theme={brand.theme} />
               <span><strong>{user.name}</strong><small><RiMailLine />{user.email}</small></span>
             </div>
             <DropdownDivider />
@@ -418,9 +491,10 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
           </DropdownPopover>
         </Dropdown>
       </div>
-    } sidebarFooter={<div className="bp-sidebar-brand">{brand.logo ? <img className={brand.id === "emori" ? "is-emori-logo" : ""} src={brand.logo} alt={`${brand.name} logo`} /> : <><span className="bp-sidebar-brand-spark">✦</span><strong>{brand.name.toUpperCase()}</strong><small>BRAND PORTAL</small></>}</div>}>
+    }>
       <div className="bp-board">
-      <div className="bp-scroll" data-view={section} data-detail={open ? "true" : undefined}>
+      <div className="bp-scroll-region">
+      <div className="bp-scroll" data-view={section} data-detail={open ? "true" : undefined} onScroll={boardScrollFade.onScroll}>
           {open ? (
             <OpportunityDetail
               opportunity={open}
@@ -435,44 +509,72 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
             />
           ) : section === "Overview" ? (
             <>
-              <div className="bp-landing">
-                <section className="bp-hero bp-brand-banner" data-brand-theme={brand.theme} aria-label={`${brand.name} franchise overview`}>
-                  <div className="bp-banner-copy">
-                    <span className="bp-banner-kicker">{brand.name.toUpperCase()} · {brand.industry.toUpperCase()}</span>
-                    <h2>{brand.headline}<br /><em>{brand.accent}</em></h2>
-                    <p>{brand.description}</p>
-                    <div className="bp-banner-points">{brand.highlights.map((highlight, index) => <span key={highlight}>{index > 0 && <i />}{highlight}</span>)}</div>
-                    <div className="bp-banner-actions"><button onClick={() => go("Opportunities")}>Explore Opportunities<RiArrowRightSLine /></button></div>
-                  </div>
-                </section>
-                <div className="bp-overview-grid">
-                  <section className="bp-card bp-pipeline-card">
-                    <div className="bp-card-head"><h3>Opportunity Pipeline</h3><button className="bp-link bp-pipeline-view-all" onClick={() => go("Opportunities")}>View all <RiArrowRightSLine /></button></div>
-                    <div className="bp-pipeline-content">
-                      <div className={`bp-pipeline-donut${brandOpps.length ? "" : " is-empty"}`} onPointerMove={handlePipelinePointerMove} onPointerLeave={() => setPipelineHover(null)} style={{ background: brandOpps.length ? `conic-gradient(${stages.map((stageName, index) => { const start = stages.slice(0, index).reduce((total, name) => total + brandOpps.filter(item => item.stage === name).length, 0); const end = start + brandOpps.filter(item => item.stage === stageName).length; const startDeg = start / brandOpps.length * 360; const endDeg = end / brandOpps.length * 360; const color = ["#7135db", "#9b63e9", "#e6a8c2", "#f0c875", "#f6bd61", "#a7c99c", "#e7e4e8"][index]; return `${pipelineHover && pipelineHover !== stageName ? `${color}55` : color} ${startDeg}deg ${endDeg}deg`; }).join(",")})` : "conic-gradient(#e9e6ef 0deg 360deg)" }}>
-                        <span><strong>{pipelineHover ? brandOpps.filter(item => item.stage === pipelineHover).length : brandOpps.length}</strong><small>{pipelineHover ?? "Total"}</small></span>
-                      </div>
-                      <div className="bp-pipeline-legend">{stages.map((stageName, index) => <div className={pipelineHover === stageName ? "is-highlighted" : ""} onPointerEnter={() => setPipelineHover(stageName)} onPointerLeave={() => setPipelineHover(null)} key={stageName}><i style={{ background: ["#7135db", "#9b63e9", "#e6a8c2", "#f0c875", "#f6bd61", "#a7c99c", "#e7e4e8"][index] }} /><span>{stageName}</span><strong>{brandOpps.filter(item => item.stage === stageName).length}</strong></div>)}</div>
+              <div className="bp-landing bp-overview-dashboard">
+                <div className="bp-overview-top-grid">
+                  <section className="bp-overview-hero" data-brand-id={brand.id} aria-label={`${brand.name} overview`}>
+                    <div className="bp-overview-hero-image" role="img" aria-label={brand.id === "odette" ? "Fashion portrait of a woman in a tailored black suit" : brand.id === "freshco" ? "Chilled glass soda bottle with blue cap and sparkling water splash" : brand.id === "biggies" ? "Grilled double cheeseburger with a bold yellow accent on a black background" : brand.id === "lassi" ? "Fresh mango lassi, rose drink, and Indian cafe snacks" : brand.id === "franco" ? "Two models wearing contemporary menswear outside a modern Bengaluru building" : brand.id === "rasturi" ? "Model in richly embroidered Indian women's ethnic wear" : brand.id === "g" ? "Crispy chicken wings, fries, dipping sauces, and a chicken burger" : brand.id === "original" ? "Premium smash burger with crisp seared edges" : brand.id === "downing" ? "Elegant British dining room with warm hospitality" : brand.id === "avenue" ? "Contemporary apparel and footwear retail store in Bengaluru" : brand.id === "fusion" ? "Freshly baked pizza and a stacked burger ready to share" : "Gold diamond ring on soft ivory fabric"} />
+                    <div className="bp-overview-hero-copy">
+                      <span>{brand.id === "odette" ? "ODETTE BRAND PORTAL" : brand.id === "biggies" ? "BIGGIES BURGER" : brand.id === "lassi" ? "LASSI N CAFE" : brand.id === "franco" ? "FRANCO MENSWEAR · BENGALURU" : brand.id === "rasturi" ? "KASTURI CREATIONS · STYLE SAGA" : brand.id === "g" ? "BIGGUYS WINGS & MORE" : brand.id === "original" ? "ORIGINAL BURGER CO. · PREMIUM SMASH" : brand.id === "downing" ? "10 DOWNING STREET · DINING & HOSPITALITY" : brand.id === "avenue" ? "BRAND AVENUE · BENGALURU" : brand.id === "fusion" ? "FUSION PIZZA BIG BURGER CO." : brand.name.toUpperCase()}</span>
+                      {brand.id === "odette" ? <h2>Grow Your Presence,<br />Shape Your <em>Success</em></h2> : brand.id === "freshco" ? <h2>Refresh Your Business<br />with <em>Goli Soda</em></h2> : brand.id === "biggies" ? <h2>Go Big on<br /><em>Grilled Flavor</em></h2> : brand.id === "lassi" ? <h2>Fresh Flavors,<br />Made to <em>Savor</em></h2> : brand.id === "franco" ? <h2>Bengaluru Style.<br />Made for <em>Him</em></h2> : brand.id === "rasturi" ? <h2>Tradition Reimagined<br />for <em>Today</em></h2> : brand.id === "g" ? <h2>Wings, Burgers<br />and More to <em>Love</em></h2> : brand.id === "original" ? <h2>The Art of<br />the <em>Perfect Smash</em></h2> : brand.id === "downing" ? <h2>A London Icon.<br />A Place to <em>Gather</em></h2> : brand.id === "avenue" ? <h2>Style Finds Its<br /><em>Next Avenue</em></h2> : brand.id === "fusion" ? <h2>Two Favorites.<br /><em>One Big Table.</em></h2> : <h2>Track Your Growth,<br />Manage Your <em>Earnings</em></h2>}
+                      <p>{brand.id === "odette" ? "Track fashion opportunities, franchise leads, and payouts for Odette Paris in one place." : brand.id === "freshco" ? "Track leads, manage payouts and grow your brand together." : brand.id === "biggies" ? "Track leads, payouts, and franchise growth for Biggies Burger in one place." : brand.id === "lassi" ? "Explore refreshing lassi, cafe favorites, and franchise growth in one place." : brand.id === "franco" ? "Track leads, meetings, and payouts for Bengaluru's modern menswear label." : brand.id === "rasturi" ? "Grow a celebrated Indian ethnic-wear label with every new opportunity." : brand.id === "g" ? "Track wings, burger, and franchise opportunities for Bigguys Wings & More." : brand.id === "original" ? "Premium smash burgers, seared for crisp edges and a rich, juicy center." : brand.id === "downing" ? "Inspired by the official residence and working headquarters at 10 Downing Street, with a distinctive dining experience." : brand.id === "avenue" ? "A Bengaluru-based apparel and footwear retail chain with fresh style for every day." : brand.id === "fusion" ? "Bring people together over fresh pizza, stacked burgers, and big flavor." : "Get real-time updates on leads and payouts, all in one place."}</p>
+                      <button onClick={() => go("Opportunities")}>View Details <RiArrowRightSLine /></button>
                     </div>
                   </section>
-                  <section className="bp-card bp-upcoming-card bp-upcoming-feature-card">
-                    <div className="bp-card-head"><h3><RiCalendarLine />Upcoming Meeting</h3><button className="bp-icon-link" aria-label="View meetings" onClick={() => go("Meetings")}><RiArrowRightSLine /></button></div>
-                    {upcoming[0] ? <div className="bp-upcoming-feature">
-                      <span className="bp-upcoming-date"><small>{monthDay(upcoming[0].date).month}</small><strong>{monthDay(upcoming[0].date).day}</strong></span>
-                      <div className="bp-upcoming-feature-details">
-                        <strong>{upcoming[0].title}</strong>
-                        <div className="bp-upcoming-feature-meta"><span><RiTimeLine />{upcoming[0].time}</span>{upcoming[0].kind === "Virtual" ? <span className="bp-google-meet-mark"><img src="https://upload.wikimedia.org/wikipedia/commons/e/e4/Google_Meet_icon_%282026%29.svg" alt="" />Google Meet</span> : <span><RiMapPin2Line />{upcoming[0].place}</span>}</div>
-                        {upcoming[0].kind === "Virtual" && upcoming[0].meetLink ? <a className="bp-upcoming-join" href={upcoming[0].meetLink} target="_blank" rel="noreferrer">Join meeting <RiExternalLinkLine /></a> : <button className="bp-upcoming-join" onClick={() => go("Meetings", { focus: upcoming[0].id })}>View details <RiArrowRightSLine /></button>}
-                      </div>
-                    </div> : <p className="bp-empty">No upcoming meetings.</p>}
+                  <section className="bp-overview-pending-card">
+                    <div className="bp-overview-section-heading"><span><RiFileTextLine />Pending Payouts</span><button onClick={() => go("Invoices")}>View all <RiArrowRightSLine /></button></div>
+                    <strong className="bp-overview-pending-amount">{inr(summary.pending)}</strong>
+                    <p><RiTimeLine />{brandInvoices.filter(item => item.status !== "Paid").length} payouts pending</p>
+                    <button className="bp-overview-payout-action" onClick={() => go("Invoices")}>View payouts <RiArrowRightSLine /></button>
                   </section>
+                </div>
+                <div className="bp-overview-mid-grid">
+                  <section className="bp-overview-card bp-overview-leads-card">
+                    <div className="bp-overview-section-heading"><span><RiGroupLine />Leads Overview</span><BoardSelect aria-label="Lead date range" selectedKey={range} onSelectionChange={key => setRange(String(key))} className="bp-overview-range-select" triggerClassName="bp-overview-range-trigger" popoverClassName="bp-menu-fit"><SelectItem id="Last 30 Days">Last 30 Days</SelectItem><SelectItem id="Last 90 Days">Last 90 Days</SelectItem><SelectItem id="All time">All time</SelectItem></BoardSelect></div>
+                    <div className="bp-overview-leads-layout">
+                      <div className="bp-overview-leads-trend">
+                        <div className="bp-overview-leads-total"><strong>{activeBrandOpps.length}</strong><span>Active leads</span></div>
+                        <svg className="bp-overview-leads-chart" viewBox="0 0 580 190" preserveAspectRatio="none" role="img" aria-label="Cumulative active leads over the selected date range">
+                          <defs><linearGradient id="bp-overview-lead-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--bp-overview-gold)" stopOpacity=".28" /><stop offset="100%" stopColor="var(--bp-overview-gold)" stopOpacity=".015" /></linearGradient></defs>
+                          {[0, 1, 2, 3, 4].map(index => { const y = 28 + index * 30.5; const value = Math.round(leadTrendMax * (4 - index) / 4); return <g className="bp-overview-chart-gridline" key={index}><line x1="58" y1={y} x2="558" y2={y} /><text x="2" y={y + 4}>{value}</text></g>; })}
+                          <path className="bp-overview-leads-area" d={leadTrendArea} />
+                          <path className="bp-overview-leads-line" d={leadTrendLine} />
+                          {leadTrendCoords.map((point, index) => <g className="bp-overview-leads-point" key={`${point.label}-${index}`}><circle cx={point.x} cy={point.y} r="4" /></g>)}
+                          {leadTrendCoords.map((point, index) => <text className={`bp-overview-chart-date${index % 2 ? " is-hidden-small" : ""}`} key={`date-${index}`} x={point.x} y="181" textAnchor="middle">{point.label}</text>)}
+                        </svg>
+                      </div>
+                      <aside className="bp-overview-leads-status" aria-label="Lead status breakdown">
+                        <svg className="bp-overview-leads-donut" viewBox="0 0 120 120" role="img" aria-label={`${leadActivePercent}% of ${leadStatusTotal} leads are active`}>
+                          <circle className="bp-overview-donut-track" cx="60" cy="60" r="46" />
+                          {leadDonutSegments.map(segment => <circle key={segment.key} className={`bp-overview-donut-segment is-${segment.key}`} cx="60" cy="60" r="46" strokeDasharray={`${segment.length} ${leadRingCircumference - segment.length}`} strokeDashoffset={-segment.offset} />)}
+                          <text className="bp-overview-donut-percent" x="60" y="57">{leadActivePercent}%</text>
+                          <text className="bp-overview-donut-label" x="60" y="74">Active leads</text>
+                        </svg>
+                        <div className="bp-overview-leads-legend">{leadStatusSegments.map(segment => <div key={segment.key}><i className={`is-${segment.key}`} /><span>{segment.label}</span><strong>{segment.count}</strong></div>)}</div>
+                      </aside>
+                    </div>
+                  </section>
+                  <section className="bp-overview-card bp-overview-recent-card">
+                    <div className="bp-overview-section-heading"><span><RiSparklingLine />Recent Leads</span><button onClick={() => go("Opportunities")}>View all <RiArrowRightSLine /></button></div>
+                    <div className="bp-overview-recent-list">{recentBrandOpps.map(item => <button key={item.id} onClick={() => go("Opportunities", { focus: item.id })}><span className="bp-overview-lead-avatar"><RiGroupLine /></span><span className="bp-overview-recent-copy"><strong>{item.contact}</strong><small>{item.city} · {item.customer}</small></span><Chip variant="caption" color={stageColor[item.stage]}>{item.stage}</Chip><small className="bp-overview-recent-date">{relativeAge(item.created)}</small></button>)}</div>
+                  </section>
+                </div>
+                <div className="bp-overview-bottom-grid">
+                  <section className="bp-overview-card bp-overview-payout-summary">
+                    <div className="bp-overview-section-heading"><span><RiFileTextLine />Payout Summary</span><BoardSelect aria-label="Payout summary period" selectedKey={payoutPeriod} onSelectionChange={key => setPayoutPeriod(String(key))} className="bp-overview-payout-period-select" triggerClassName="bp-overview-payout-period-trigger" popoverClassName="bp-menu-fit"><SelectItem id="All time">All time</SelectItem><SelectItem id="This Month">This Month</SelectItem>{payoutMonthSummary.filter(item => item.key !== currentPayoutMonth).map(item => <SelectItem key={item.key} id={item.key}>{item.month} {item.key.slice(0, 4)}</SelectItem>)}</BoardSelect></div>
+                    <strong>{inr(payoutSummaryAmount)}</strong>
+                    {payoutGrowthPercent !== null && <div className={`bp-overview-payout-change${payoutGrowthPercent < 0 ? " is-down" : ""}`}>{payoutGrowthPercent < 0 ? <RiArrowDownSLine /> : <RiArrowUpSLine />}{payoutGrowthPercent > 0 ? "+" : ""}{payoutGrowthPercent}% <small>vs previous month</small></div>}
+                    <small>{payoutPeriod === "All time" ? "Total invoice value" : payoutPeriod === "This Month" ? "Invoice value this month" : "Invoice value for the month"}</small>
+                    <div className="bp-overview-payout-bars" aria-label="Invoice totals by month">{payoutMonthSummary.map(item => <div key={item.key} title={`${item.month} ${item.key.slice(0, 4)}: ${inr(item.amount)}`}><i className={item.amount ? "has-amount" : "is-empty"} style={{ height: `${item.amount ? Math.max(12, item.amount / Math.max(...payoutMonthSummary.map(summaryItem => summaryItem.amount), 1) * 100) : 3}%` }} /><small>{item.month}</small></div>)}</div>
+                  </section>
+                  <section className="bp-overview-promo-card"><span>{brand.id === "lassi" ? "A FRESHER WAY TO GROW" : brand.id === "franco" ? "GROW WITH FRANCO MENSWEAR" : brand.id === "rasturi" ? "GROW WITH STYLE SAGA" : brand.id === "g" ? "MORE FLAVOR. MORE OPPORTUNITY." : brand.id === "original" ? "SMASHED FRESH. SERVED PROUD." : brand.id === "downing" ? "A TRADITION OF WELCOME" : brand.id === "avenue" ? "STYLE FOR THE EVERYDAY" : brand.id === "fusion" ? "GOOD FOOD. BETTER TOGETHER." : `GROW WITH ${brand.name.toUpperCase()}`}</span><h3>{brand.id === "lassi" ? <>Make Room for<br />Fresh Moments</> : brand.id === "franco" ? <>Bengaluru Style.<br />Room to Grow.</> : brand.id === "rasturi" ? <>Tradition, Crafted<br />for What's Next</> : brand.id === "g" ? <>Wings, Flavor<br />and Room to Grow</> : brand.id === "original" ? <>The Perfect<br />Golden Crust</> : brand.id === "downing" ? <>Make Every<br />Gathering Count</> : brand.id === "avenue" ? <>A New Look<br />Starts Here</> : brand.id === "fusion" ? <>Bring Your<br />Favorites Together</> : <>Your Brand<br />Grows With Us</>}</h3><p>{brand.id === "lassi" ? "More refreshment. More reasons to gather." : brand.id === "franco" ? "Modern menswear with a distinctly Bengaluru point of view." : brand.id === "rasturi" ? "Indian craftsmanship for a new generation." : brand.id === "g" ? "Crispy wings. Big flavor. New possibilities." : brand.id === "original" ? "Premium smash burgers, made fresh to order." : brand.id === "downing" ? "Thoughtful hospitality with a classic London spirit." : brand.id === "avenue" ? "Apparel and footwear, curated for Bengaluru." : brand.id === "fusion" ? "Pizza nights, burger cravings, all at one table." : "More leads. More sales. More success."}</p><button onClick={() => go("Opportunities")}>Explore opportunities <RiArrowRightSLine /></button></section>
+                  <section className="bp-overview-card bp-overview-quick-card"><div className="bp-overview-section-heading"><span><RiSparklingLine />Quick Actions</span></div><div className="bp-overview-quick-actions"><button onClick={() => go("Opportunities")}><RiGroupLine /><span>View leads</span></button><button onClick={() => go("Invoices")}><RiFileTextLine /><span>View payouts</span></button><button onClick={() => go("Reports")}><RiBarChartLine /><span>View reports</span></button><button onClick={() => go("Users")}><RiStackLine /><span>Manage users</span></button></div></section>
                 </div>
               </div>
             </>
           ) : section === "Opportunities" ? (
             <>
               <div className="bp-list-page">
-                <header className="bp-hello"><div><h2>Opportunities</h2><p>Franchise opportunities assigned to {brand.name} only.</p></div><button type="button" className="bp-quick-overview-trigger" aria-expanded={showOpportunityOverview} onClick={() => setShowOpportunityOverview(value => !value)}><RiBarChartLine />{showOpportunityOverview ? "Hide quick overview" : "Quick overview"}</button></header>
+                <header className="bp-hello"><div><h2>Opportunities</h2><p>Franchise opportunities assigned to {brand.name} only.</p></div><div className="bp-hello-actions"><ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), oppStage !== "All stages", model !== "All models", oppLocation !== "All locations", Boolean(oppDateFrom || oppDateTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} /><button type="button" className="bp-quick-overview-trigger" aria-expanded={showOpportunityOverview} onClick={() => setShowOpportunityOverview(value => !value)}><RiBarChartLine />{showOpportunityOverview ? "Hide quick overview" : "Quick overview"}</button></div></header>
                 {showOpportunityOverview && <div className="bp-list-stats" aria-label="Opportunity summary">
                   <Stat icon={<RiGroupLine />} tone="blue" value={String(brandOpps.length)} label="Total Opportunities" onClick={() => setOppStage("All stages")} />
                   <Stat icon={<RiStackLine />} tone="purple" value={String(count("New", brandOpps))} label="New" onClick={() => setOppStage("New")} />
@@ -481,11 +583,8 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
                   <Stat icon={<RiTrophyLine />} tone="green" value={String(count("Won", brandOpps))} label="Won" onClick={() => setOppStage("Won")} />
                 </div>}
                 <section className="bp-list-card" aria-label="Opportunity list">
-                  <div className="bp-opportunity-toolbar">
-                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), oppStage !== "All stages", model !== "All models", oppLocation !== "All locations", Boolean(oppDateFrom || oppDateTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
-                  </div>
                   <div className="bp-table-card bp-list-table-wrap">
-                    <DataTable rows={visibleRows} mode="opportunity" onOpen={setOpenId} />
+                    <div className="bp-list-table-scroll"><DataTable rows={visibleRows} mode="opportunity" onOpen={setOpenId} sort={tableSort} onSort={setTableSort} /></div>
                     <Pager page={safePage} pages={pages} total={tableRows.length} onPage={setPage} />
                   </div>
                 </section>
@@ -498,7 +597,7 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
                 brandName={brand.name}
                 opportunities={brandOpps}
                 userName={user.name}
-                focusId={focus?.startsWith("MTG-") ? focus : undefined}
+                focusId={activeFocus?.startsWith("MTG-") ? activeFocus : undefined}
                 onSave={next => {
                   setMeetings(list => list.some(item => item.id === next.id) ? list.map(item => item.id === next.id ? next : item) : [...list, next]);
                   record("Scheduled a brand meeting", next.title);
@@ -511,13 +610,10 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
           ) : section === "Deals" ? (
             <>
               <div className="bp-list-page">
-                <header className="bp-hello"><div><h2>Deals</h2><p>Franchise deals and their current status for {brand.name}.</p></div></header>
+                <header className="bp-hello"><div><h2>Deals</h2><p>Franchise deals and their current status for {brand.name}.</p></div><div className="bp-hello-actions"><ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), dealStage !== "All", dealPayment !== "All payments", dealLocation !== "All locations", Boolean(dealClosureFrom || dealClosureTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} /></div></header>
                 <section className="bp-list-card bp-deals-list" aria-label="Deals list">
-                  <div className="bp-deals-toolbar">
-                    <ListFilterButton isOpen={listFiltersOpen} activeCount={[Boolean(query.trim()), dealStage !== "All", dealPayment !== "All payments", dealLocation !== "All locations", Boolean(dealClosureFrom || dealClosureTo)].filter(Boolean).length} onPress={() => setListFiltersOpen(true)} />
-                  </div>
                   <div className="bp-table-card bp-list-table-wrap">
-                    <DataTable rows={visibleRows} mode="deal" onOpen={setOpenId} />
+                    <div className="bp-list-table-scroll"><DataTable rows={visibleRows} mode="deal" onOpen={setOpenId} sort={tableSort} onSort={setTableSort} /></div>
                     <Pager page={safePage} pages={pages} total={tableRows.length} onPage={setPage} />
                   </div>
                 </section>
@@ -525,10 +621,10 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
             </>
           ) : section === "Invoices" ? (
             <>
-              <InvoicePanel tab={docTab} onTab={setDocTab} brandName={brand.name} invoices={brandInvoices} docs={brandDocs} focusId={focus} onOpen={setOpenId} onDownload={invoice => { downloadInvoice(invoice); record("Downloaded an invoice", invoice.id); }} />
+              <InvoicePanel tab={docTab} onTab={setDocTab} brandName={brand.name} invoices={brandInvoices} docs={brandDocs} focusId={activeFocus} onOpen={setOpenId} onDownload={invoice => { downloadInvoice(invoice); record("Downloaded an invoice", invoice.id); }} />
             </>
           ) : section === "Reports" ? (
-            <Reports range={range} onRange={setRange} opportunities={ranged} meetings={brandMeetings} invoices={brandInvoices} upcoming={upcoming.length} completed={completed.length} summary={summary} onOpen={go} />
+            <Reports range={range} onRange={setRange} opportunities={ranged} meetings={brandMeetings} invoices={brandInvoices} upcoming={upcoming.length} completed={completed.length} summary={summary} />
           ) : section === "Notifications" ? (
             <>
               <header className="bp-hello"><div><h2>Notifications</h2><p>Updates for {brand.name}. Nothing here belongs to another brand.</p></div></header>
@@ -567,6 +663,8 @@ export function BrandWorkspace({ view, stage, focus }: { view?: string; stage?: 
             />
           )}
         </div>
+      <ScrollFade progress={boardScrollFade.progress} surfaceClassName="from-background-primary-default" />
+      </div>
       </div>
       {(section === "Opportunities" || section === "Deals") && <ListFilterDrawer
         isOpen={listFiltersOpen}
@@ -602,39 +700,68 @@ function Stat({ icon, tone, value, label, delta, onClick }: { icon: ReactNode; t
   return onClick ? <button className="bp-stat" onClick={onClick}>{body}</button> : <div className="bp-stat">{body}</div>;
 }
 
-function DataTable({ rows, mode, onOpen }: { rows: Opportunity[]; mode: "opportunity" | "deal"; onOpen: (id: string) => void }) {
+type BrandTableSort = { column: string; direction: "asc" | "desc" } | null;
+
+function opportunitySortValue(row: Opportunity, column: string): string | number {
+  switch (column) {
+    case "Opportunity": return row.customer;
+    case "Franchise Model": return row.model;
+    case "Location": return row.city;
+    case "Customer Contact": return row.contact;
+    case "Stage": return row.stage;
+    case "Last Activity": return row.activity;
+    case "Created On": return row.created;
+    case "Approved Deal Value": return row.dealValue ?? -1;
+    case "Payment Status": return row.payment ?? "";
+    case "Closure Date": return row.closure ?? "";
+    default: return "";
+  }
+}
+
+function DataTable({ rows, mode, onOpen, sort, onSort }: { rows: Opportunity[]; mode: "opportunity" | "deal"; onOpen: (id: string) => void; sort: BrandTableSort; onSort: (sort: BrandTableSort) => void }) {
+  const [openColumn, setOpenColumn] = useState<string | null>(null);
+  const baseColumns = mode === "opportunity"
+    ? ["Opportunity", "Franchise Model", "Location", "Customer Contact", "Stage", "Last Activity", "Created On"]
+    : ["Opportunity", "Franchise Model", "Location", "Approved Deal Value", "Payment Status", "Closure Date"];
+  const [columnOrders, setColumnOrders] = useState<Record<"opportunity" | "deal", string[]>>({ opportunity: [], deal: [] });
+  const [frozenColumns, setFrozenColumns] = useState<Record<"opportunity" | "deal", string | null>>({ opportunity: null, deal: null });
+  const savedOrder = columnOrders[mode];
+  const columns = savedOrder.length ? [...savedOrder.filter(column => baseColumns.includes(column)), ...baseColumns.filter(column => !savedOrder.includes(column))] : baseColumns;
+  function moveColumn(column: string, target: number) {
+    const from = columns.indexOf(column);
+    if (from < 0 || target < 0 || target >= columns.length || from === target) return;
+    const next = [...columns];
+    next.splice(from, 1);
+    next.splice(target, 0, column);
+    setColumnOrders(current => ({ ...current, [mode]: next }));
+  }
+  const cellsFor = (row: Opportunity): Record<string, ReactNode> => ({
+    Opportunity: <span className="bp-row-person"><Avatar size="md" personName={row.customer} alt="" /><span><strong>{row.customer}</strong><small>{row.id}</small></span></span>,
+    "Franchise Model": row.model,
+    Location: <span className="bp-row-location"><RiMapPin2Line />{row.city}</span>,
+    "Customer Contact": <span className="bp-row-contact"><strong>{row.contact}</strong><small>Phone · {maskOpportunityPhone(row.phone)}</small></span>,
+    Stage: <Chip variant="caption" color={stageColor[row.stage]}>{row.stage}</Chip>,
+    "Last Activity": row.activity,
+    "Created On": shortDate(row.created),
+    "Approved Deal Value": row.dealValue != null ? inr(row.dealValue) : "—",
+    "Payment Status": row.payment ? <Chip variant="caption" color={paymentColor[row.payment]}>{row.payment}</Chip> : "—",
+    "Closure Date": row.closure ? shortDate(row.closure) : "—",
+  });
   return (
-      <table className={`bp-table is-open bp-opportunity-table is-${mode}`}>
+      <table className={`bp-table is-open bp-opportunity-table is-${mode}${rows.length ? "" : " is-empty"}`}>
         <thead>
           <tr>
-            {mode === "opportunity"
-              ? ["Opportunity", "Franchise Model", "Location", "Customer Contact", "Stage", "Last Activity", "Created On"].map(item => <th key={item}>{item}</th>)
-              : ["Opportunity", "Franchise Model", "Location", "Approved Deal Value", "Payment Status", "Closure Date"].map(item => <th key={item}>{item}</th>)}
+            {columns.map(item => <th key={item} scope="col" className={frozenColumns[mode] === item ? "bp-column-frozen" : undefined}><Dropdown isOpen={openColumn === item} onOpenChange={open => setOpenColumn(open ? item : null)}><DropdownTrigger className="bp-column-trigger" aria-label={`${item} column options`} aria-expanded={openColumn === item}><span>{item}</span>{sort?.column === item ? <small aria-label={sort.direction === "asc" ? "Sorted ascending" : "Sorted descending"}>{sort.direction === "asc" ? "↑" : "↓"}</small> : <RiArrowDownSLine aria-hidden="true" />}</DropdownTrigger><DropdownPopover aria-label={`${item} column options`} placement="bottom start" className="bp-column-menu"><DropdownItem selected={sort?.column === item && sort.direction === "asc"} onSelect={() => { onSort({ column: item, direction: "asc" }); setOpenColumn(null); }}><RiArrowUpSLine aria-hidden="true" /><span>Ascending</span></DropdownItem><DropdownItem selected={sort?.column === item && sort.direction === "desc"} onSelect={() => { onSort({ column: item, direction: "desc" }); setOpenColumn(null); }}><RiArrowDownSLine aria-hidden="true" /><span>Descending</span></DropdownItem><DropdownItem selected={!sort} onSelect={() => { onSort(null); setOpenColumn(null); }}><RiSubtractLine aria-hidden="true" /><span>No sorting</span></DropdownItem><DropdownDivider /><DropdownItem selected={frozenColumns[mode] === item} onSelect={() => { setFrozenColumns(current => ({ ...current, [mode]: current[mode] === item ? null : item })); setOpenColumn(null); }}>{frozenColumns[mode] === item ? <RiUnpinLine aria-hidden="true" /> : <RiPushpinLine aria-hidden="true" />}<span>{frozenColumns[mode] === item ? "Unfreeze column" : "Freeze column"}</span></DropdownItem><DropdownDivider /><DropdownItem onSelect={() => { moveColumn(item, columns.indexOf(item) + 1); setOpenColumn(null); }}><RiArrowRightLine aria-hidden="true" /><span>Move right</span></DropdownItem><DropdownItem onSelect={() => { moveColumn(item, columns.indexOf(item) - 1); setOpenColumn(null); }}><RiArrowLeftLine aria-hidden="true" /><span>Move left</span></DropdownItem><DropdownItem onSelect={() => { moveColumn(item, columns.length - 1); setOpenColumn(null); }}><RiArrowRightLine aria-hidden="true" /><span>Move to right end</span></DropdownItem><DropdownItem onSelect={() => { moveColumn(item, 0); setOpenColumn(null); }}><RiArrowLeftLine aria-hidden="true" /><span>Move to left end</span></DropdownItem></DropdownPopover></Dropdown></th>)}
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => (
-            <tr key={row.id} onClick={() => onOpen(row.id)}>
-              <td><span className="bp-row-person"><i>{initials(row.customer)}</i><span><strong>{row.customer}</strong><small>{row.id}</small></span></span></td>
-              <td>{row.model}</td>
-              <td><span className="bp-row-location"><RiMapPin2Line />{row.city}</span></td>
-              {mode === "opportunity" ? (
-                <>
-                  <td><span className="bp-row-contact"><strong>{row.contact}</strong><small>Phone · {maskOpportunityPhone(row.phone)}</small></span></td>
-                  <td><Chip variant="caption" color={stageColor[row.stage]}>{row.stage}</Chip></td>
-                  <td>{row.activity}</td>
-                  <td>{shortDate(row.created)}</td>
-                </>
-              ) : (
-                <>
-                  <td>{row.dealValue != null ? inr(row.dealValue) : "—"}</td>
-                  <td>{row.payment ? <Chip variant="caption" color={paymentColor[row.payment]}>{row.payment}</Chip> : "—"}</td>
-                  <td>{row.closure ? shortDate(row.closure) : "—"}</td>
-                </>
-              )}
-            </tr>
-          ))}
-          {!rows.length && <tr><td className="bp-empty" colSpan={mode === "opportunity" ? 7 : 6}>Nothing in this brand matches.</td></tr>}
+          {rows.map(row => {
+            const cells = cellsFor(row);
+            return <tr key={row.id} onClick={() => onOpen(row.id)}>
+              {columns.map(column => <td key={column} className={frozenColumns[mode] === column ? "bp-column-frozen" : undefined}>{cells[column]}</td>)}
+            </tr>;
+          })}
+          {!rows.length && <tr className="bp-empty-row"><td colSpan={mode === "opportunity" ? 7 : 6}><BrandEmptyState /></td></tr>}
         </tbody>
       </table>
   );
@@ -649,6 +776,13 @@ const meetingTimes = Array.from({ length: 49 }, (_, index) => {
 function dateFromISO(iso: string) {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(year, month - 1, day);
+}
+
+function relativeAge(iso: string, asOf = reviewDate) {
+  const dayCount = Math.max(0, Math.floor((dateFromISO(asOf).getTime() - dateFromISO(iso).getTime()) / 86_400_000));
+  if (dayCount === 0) return "Today";
+  if (dayCount === 1) return "Yesterday";
+  return `${dayCount} days ago`;
 }
 
 function isoFromDate(date: Date) {
@@ -804,7 +938,7 @@ function MeetingEventPopover({ meeting, position, onClose, onEdit }: { meeting: 
         <header className="bp-meeting-popover-heading"><strong>{meeting.title}</strong><span>{dateLabel}</span></header>
         {meeting.kind === "Virtual" ? <div className="bp-event-meet"><span><img src="https://upload.wikimedia.org/wikipedia/commons/e/e4/Google_Meet_icon_%282026%29.svg" alt="" /><span><strong>Google Meet</strong><small>{meetCode || "Meeting link not added"}</small></span></span>{meeting.meetLink && <a href={meeting.meetLink} target="_blank" rel="noreferrer">Join</a>}</div> : <div className="bp-event-location"><RiMapPin2Line /><span><small>Location</small><strong>{meeting.place || "Location not added"}</strong></span></div>}
         <div className="bp-event-time"><RiTimeLine /><strong>{meeting.time}</strong></div>
-        <section className="bp-event-section"><h4><RiGroupLine />Participants</h4><div className="bp-event-people">{meeting.participants.map(person => <span key={`${person.name}-${person.side}`}><i>{initials(person.name)}</i><strong>{person.name}</strong></span>)}</div></section>
+        <section className="bp-event-section"><h4><RiGroupLine />Participants</h4><div className="bp-event-people">{meeting.participants.map(person => <span key={`${person.name}-${person.side}`}><Avatar size="sm" personName={person.name} alt="" /><strong>{person.name}</strong></span>)}</div></section>
         <footer className="bp-meeting-popover-actions"><button type="button" className="bp-event-close" onClick={onClose}>Close</button>{meeting.createdBy === "Brand" && <button type="button" className="bp-event-edit" onClick={onEdit}>Edit meeting</button>}</footer>
       </section>
     </div>
@@ -833,7 +967,7 @@ function MeetingForm({ meeting, opportunities: rows, brandName, onClose, onSave 
             <div className="bp-meeting-time-fields"><label><span>Start time</span><BoardSelect aria-label="Start time" selectedKey={start} onSelectionChange={key => setDraft(current => ({ ...current, time: `${String(key)} – ${end}` }))} className="bp-meeting-form-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{meetingTimes.slice(0, -1).map(time => <SelectItem key={time} id={time}>{time}</SelectItem>)}</BoardSelect></label><label><span>End time</span><BoardSelect aria-label="End time" selectedKey={end} onSelectionChange={key => setDraft(current => ({ ...current, time: `${start} – ${String(key)}` }))} className="bp-meeting-form-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit">{meetingTimes.slice(1).map(time => <SelectItem key={time} id={time}>{time}</SelectItem>)}</BoardSelect></label></div>
             <label><span>Meeting type</span><BoardSelect aria-label="Meeting type" selectedKey={draft.kind} onSelectionChange={key => setDraft(current => ({ ...current, kind: String(key) as Meeting["kind"] }))} className="bp-meeting-form-select" triggerClassName="bp-filter-trigger" popoverClassName="bp-menu-fit"><SelectItem id="Virtual">Virtual</SelectItem><SelectItem id="In-person">In-person</SelectItem></BoardSelect></label>
             {draft.kind === "Virtual" ? <label><span>Google Meet link</span><input type="url" value={draft.meetLink} onChange={event => setDraft(current => ({ ...current, meetLink: event.target.value }))} placeholder="https://meet.google.com/..." /></label> : <label><span>Meeting location</span><input value={draft.place} onChange={event => setDraft(current => ({ ...current, place: event.target.value }))} placeholder="Address or office location" /> </label>}
-            <label><span>Participants</span><div className="bp-event-people">{meeting.participants.map(person => <span key={`${person.name}-${person.side}`}><i>{initials(person.name)}</i><strong>{person.name}</strong></span>)}</div></label>
+            <label><span>Participants</span><div className="bp-event-people">{meeting.participants.map(person => <span key={`${person.name}-${person.side}`}><Avatar size="sm" personName={person.name} alt="" /><strong>{person.name}</strong></span>)}</div></label>
             <label className="bp-meeting-form-wide"><span>Agenda</span><textarea value={draft.agenda.join("\n")} onChange={event => setDraft(current => ({ ...current, agenda: event.target.value.split("\n") }))} placeholder="One item per line" /></label>
             {!validTime && <p className="bp-meeting-form-error">Choose an end time after the start time.</p>}
           </form>
@@ -858,6 +992,10 @@ function Pager({ page, pages, total, onPage }: { page: number; pages: number; to
       </div>
     </div>
   );
+}
+
+function BrandEmptyState() {
+  return <div className="bp-empty-state" role="status"><span className="bp-empty-state-icon" aria-hidden="true"><RiSearchLine /></span><span>Nothing in this brand matches.</span></div>;
 }
 
 function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, onOpen, onDownload }: { tab: "Invoices" | "Documents"; onTab: (tab: "Invoices" | "Documents") => void; brandName: string; invoices: Invoice[]; docs: BrandDocument[]; focusId?: string; onOpen: (id: string) => void; onDownload: (invoice: Invoice) => void }) {
@@ -889,15 +1027,17 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
     <section className="bp-invoice-panel">
       <div className="bp-invoice-heading-row">
         <header className="bp-hello"><div><h2>Invoices &amp; Documents</h2><p>Invoices and approved files for {brandName} only.</p></div></header>
-        <div className="bp-invoice-tabs" role="tablist" aria-label="Invoices and documents">
-          <button role="tab" aria-selected={tab === "Invoices"} className={tab === "Invoices" ? "is-active" : ""} onClick={() => { onTab("Invoices"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFileTextLine />Invoices <span>({rows.length})</span></button>
-          <button role="tab" aria-selected={tab === "Documents"} className={tab === "Documents" ? "is-active" : ""} onClick={() => { onTab("Documents"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFolderLine />Documents <span>({docs.length})</span></button>
+        <div className="bp-invoice-heading-controls">
+          <div className="bp-invoice-tabs" role="tablist" aria-label="Invoices and documents">
+            <button role="tab" aria-selected={tab === "Invoices"} className={tab === "Invoices" ? "is-active" : ""} onClick={() => { onTab("Invoices"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFileTextLine />Invoices <span>({rows.length})</span></button>
+            <button role="tab" aria-selected={tab === "Documents"} className={tab === "Documents" ? "is-active" : ""} onClick={() => { onTab("Documents"); setStatus("All Status"); setQuery(""); setDateFrom(""); setDateTo(""); }}><RiFolderLine />Documents <span>({docs.length})</span></button>
+          </div>
+          <ListFilterButton className="bp-invoice-filter-button" isOpen={filtersOpen} activeCount={[Boolean(query.trim()), status !== "All Status", tab === "Invoices" && Boolean(dateFrom || dateTo)].filter(Boolean).length} onPress={() => setFiltersOpen(true)} />
         </div>
       </div>
       <div className="bp-invoice-card">
-        <div className="bp-invoice-filters"><ListFilterButton isOpen={filtersOpen} activeCount={[Boolean(query.trim()), status !== "All Status", tab === "Invoices" && Boolean(dateFrom || dateTo)].filter(Boolean).length} onPress={() => setFiltersOpen(true)} /></div>
       {tab === "Invoices" ? (
-        <div className="bp-table-card bp-invoice-table-wrap"><table className="bp-table bp-invoice-table is-invoices">
+        <div className="bp-table-card bp-invoice-table-wrap"><div className="bp-invoice-table-scroll"><table className={`bp-table bp-invoice-table is-invoices${invoiceRows.length ? "" : " is-empty"}`}>
           <thead><tr>{["Invoice No", "Opportunity Ref", "Invoice Date", "Amount", "Status", "Action"].map(item => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
             {invoiceRows.map(row => (
@@ -910,11 +1050,11 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
                 <td><div className="bp-row-actions"><button aria-label={`Download ${row.id}`} title="Download invoice" onClick={() => onDownload(row)}><RiDownloadLine /></button><button aria-label={`Preview ${row.id}`} title="Preview invoice" onClick={() => setPreview(row)}><RiEyeLine /></button></div></td>
               </tr>
             ))}
-            {!invoiceRows.length && <tr><td className="bp-empty" colSpan={6}>No invoices match these filters.</td></tr>}
+            {!invoiceRows.length && <tr className="bp-empty-row"><td colSpan={6}><BrandEmptyState /></td></tr>}
           </tbody>
-        </table></div>
+        </table></div></div>
       ) : (
-        <div className="bp-table-card bp-invoice-table-wrap"><table className="bp-table bp-invoice-table is-documents">
+        <div className="bp-table-card bp-invoice-table-wrap"><div className="bp-invoice-table-scroll"><table className={`bp-table bp-invoice-table is-documents${documentRows.length ? "" : " is-empty"}`}>
           <thead><tr>{["Document", "Opportunity Ref", "Party", "Status", "Action"].map(item => <th key={item}>{item}</th>)}</tr></thead>
           <tbody>
             {documentRows.map(item => <tr key={item.id}>
@@ -923,9 +1063,9 @@ function InvoicePanel({ tab, onTab, brandName, invoices: rows, docs, focusId, on
               <td><span className={`bp-status-pill is-${item.status.toLowerCase()}`}><i />{item.status}</span></td>
               <td><div className="bp-row-actions"><button aria-label={`View ${item.name}`} title="View related opportunity" onClick={() => onOpen(item.opportunityId)}><RiEyeLine /></button></div></td>
             </tr>)}
-            {!documentRows.length && <tr><td className="bp-empty" colSpan={5}>No documents match these filters.</td></tr>}
+            {!documentRows.length && <tr className="bp-empty-row"><td colSpan={5}><BrandEmptyState /></td></tr>}
           </tbody>
-        </table></div>
+        </table></div></div>
       )}
         <div className="bp-invoice-footer"><span>Showing {tab === "Invoices" ? invoiceRows.length : documentRows.length} of {tab === "Invoices" ? rows.length : docs.length} {tab.toLowerCase()}</span><div><button disabled aria-label="Previous page"><RiArrowLeftSLine /></button><button aria-current="page">1</button><button disabled aria-label="Next page"><RiArrowRightSLine /></button></div></div>
       </div>
@@ -974,7 +1114,6 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
   useEffect(() => { setTab("Recent Activity"); setPipelineVisible(false); setTimeFilter("All Time"); }, [opportunity.id]);
   const stageIndex = stages.indexOf(opportunity.stage);
   const leadOwner = coordinator === "Himani" ? "Himani Bhargava Tapadiya" : coordinator;
-  const ownerPortrait = portraitFor(leadOwner);
   const emailLabel = maskOpportunityEmail(opportunity.email);
   const phoneLabel = maskOpportunityPhone(opportunity.phone);
   const leadAgeDays = Math.max(0, Math.floor((new Date(`${reviewDate}T00:00:00`).getTime() - new Date(`${opportunity.created}T00:00:00`).getTime()) / 86_400_000));
@@ -998,7 +1137,7 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
       <div className="bp-opportunity-detail-layout">
         <aside className="bp-opportunity-profile-column">
           <section className="bp-card bp-opportunity-profile-card">
-            <span className="bp-opportunity-avatar">{initials(opportunity.customer)}</span>
+            <Avatar size="lg" personName={opportunity.customer} alt="" className="bp-opportunity-avatar" />
             <h2>{opportunity.customer}</h2>
             <small>{opportunity.id}</small>
             <div className="bp-opportunity-profile-contacts">
@@ -1008,7 +1147,7 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
             </div>
             <div className="bp-opportunity-profile-stats"><div><strong>{meetings.length}</strong><small>Meetings</small></div><div><strong>{bills.length}</strong><small>Invoices</small></div><div><strong>{docs.length}</strong><small>Documents</small></div></div>
           </section>
-          <section className="bp-card bp-opportunity-owner-card"><h3>Lead Owner</h3><div>{ownerPortrait ? <img src={ownerPortrait} alt="" /> : <span className="bp-owner-initials">{initials(leadOwner)}</span>}<strong>{leadOwner}</strong></div></section>
+          <section className="bp-card bp-opportunity-owner-card"><h3>Lead Owner</h3><div><Avatar size="lg" personName={leadOwner} alt="" className="bp-owner-initials" /><strong>{leadOwner}</strong></div></section>
           <section className="bp-card bp-opportunity-social-card"><h3><RiGlobalLine />Lead Social Profiles</h3><div className="bp-opportunity-social-links" aria-label="Lead social profile platforms">{socialPlatforms.map(({ name, Icon }) => <span key={name} role="img" aria-label={name} title={name}><Icon /></span>)}</div></section>
         </aside>
         <main className="bp-opportunity-detail-main">
@@ -1016,7 +1155,7 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
             {["Recent Activity", "Additional Details", "Invoices", "Documents"].map(item => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}
           </nav>
       {tab === "Recent Activity" ? <>
-        <section className="bp-card bp-opportunity-recent-activity"><div className="bp-card-head"><h3><RiTimeLine />Recent Activity</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-detail-rows bp-scroll-rows">{visibleActivity.map(item => <div className="bp-overview-activity-row" key={item.id}><i>{item.icon}</i><span><strong>{item.label}</strong><small>{item.detail}</small>{item.meeting?.meetLink && <a className="bp-opportunity-activity-link" href={item.meeting.meetLink} target="_blank" rel="noreferrer">Join meeting <RiExternalLinkLine /></a>}{item.invoice && <button className="bp-opportunity-activity-link" type="button" onClick={() => setInvoicePreview(item.invoice!)}>View invoice</button>}{item.document && <button className="bp-opportunity-activity-link" type="button" onClick={() => setDocumentPreview(item.document!)}>View document</button>}</span></div>)}{!visibleActivity.length && <p className="bp-empty">No recent activity in this time range.</p>}</div></OpportunityScrollRegion></section>
+        <section className="bp-card bp-opportunity-recent-activity"><div className="bp-card-head"><h3><RiTimeLine />Recent Activity</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-detail-rows bp-scroll-rows">{visibleActivity.map(item => <div className="bp-overview-activity-row" key={item.id}><i>{item.icon}</i><span><strong>{item.label}</strong><small>{item.detail}</small>{item.meeting?.meetLink && <a className="bp-opportunity-activity-link" href={item.meeting.meetLink} target="_blank" rel="noreferrer">Join meeting <RiExternalLinkLine /></a>}{item.invoice && <button className="bp-opportunity-activity-link" type="button" onClick={() => setInvoicePreview(item.invoice!)}>View invoice</button>}{item.document && <button className="bp-opportunity-activity-link" type="button" onClick={() => setDocumentPreview(item.document!)}>View document</button>}</span></div>)}{!visibleActivity.length && <BrandEmptyState />}</div></OpportunityScrollRegion></section>
       </> : tab === "Additional Details" ? <>
         <section className="bp-card bp-opportunity-additional-card"><div className="bp-card-head"><h3><RiStackLine />Additional Details</h3></div><dl className="bp-opportunity-additional-grid">
           <div><dt>Investment Capacity</dt><dd>—</dd></div><div><dt>Interested Brand</dt><dd>{brandName}</dd></div>
@@ -1029,9 +1168,9 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
           <div><dt>Payment Status</dt><dd>{opportunity.payment ? <span className={`bp-payment-tag is-${opportunity.payment.toLowerCase().replaceAll(" ", "-")}`}>{opportunity.payment}</span> : "—"}</dd></div>
         </dl></section>
       </> : tab === "Invoices" ? <>
-        <section className="bp-card bp-opportunity-support-card"><div className="bp-card-head"><h3><RiFileTextLine />Invoices ({visibleBills.length})</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-opportunity-data-table" role="table" aria-label="Opportunity invoices"><div className="bp-opportunity-data-header is-invoice" role="row"><span role="columnheader">Invoice</span><span role="columnheader">Amount</span><span role="columnheader">Status</span><span role="columnheader">Issued On</span><span role="columnheader" aria-label="Actions" /></div>{visibleBills.map(item => <div className="bp-opportunity-data-row is-invoice" role="row" key={item.id}><span className="bp-opportunity-invoice-id" role="cell"><RiFileTextLine /><strong>{item.id}</strong></span><span role="cell">{inr(item.amount)}</span><span role="cell"><span className={`bp-payment-tag is-${item.status.toLowerCase().replaceAll(" ", "-")}`}>{item.status}</span></span><span role="cell">{shortDate(item.date)}</span><span className="bp-opportunity-row-menu" role="cell"><Dropdown><DropdownTrigger className="bp-opportunity-row-menu-trigger" aria-label={`Actions for invoice ${item.id}`}>···</DropdownTrigger><DropdownPopover aria-label={`Actions for invoice ${item.id}`} placement="bottom end" className="w-[170px]" dialogClassName="gap-1"><DropdownItem onSelect={() => setInvoicePreview(item)}><RiEyeLine />View</DropdownItem><DropdownItem onSelect={() => onDownload(item)}><RiDownloadLine />Download</DropdownItem></DropdownPopover></Dropdown></span></div>)}{!visibleBills.length && <p className="bp-empty">No invoices match this time range.</p>}</div></OpportunityScrollRegion></section>
+        <section className="bp-card bp-opportunity-support-card"><div className="bp-card-head"><h3><RiFileTextLine />Invoices ({visibleBills.length})</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-opportunity-data-table" role="table" aria-label="Opportunity invoices"><div className="bp-opportunity-data-header is-invoice" role="row"><span role="columnheader">Invoice</span><span role="columnheader">Amount</span><span role="columnheader">Status</span><span role="columnheader">Issued On</span><span role="columnheader" aria-label="Actions" /></div>{visibleBills.map(item => <div className="bp-opportunity-data-row is-invoice" role="row" key={item.id}><span className="bp-opportunity-invoice-id" role="cell"><RiFileTextLine /><strong>{item.id}</strong></span><span role="cell">{inr(item.amount)}</span><span role="cell"><span className={`bp-payment-tag is-${item.status.toLowerCase().replaceAll(" ", "-")}`}>{item.status}</span></span><span role="cell">{shortDate(item.date)}</span><span className="bp-opportunity-row-menu" role="cell"><Dropdown><DropdownTrigger className="bp-opportunity-row-menu-trigger" aria-label={`Actions for invoice ${item.id}`}>···</DropdownTrigger><DropdownPopover aria-label={`Actions for invoice ${item.id}`} placement="bottom end" className="w-[170px]" dialogClassName="gap-1"><DropdownItem onSelect={() => setInvoicePreview(item)}><RiEyeLine />View</DropdownItem><DropdownItem onSelect={() => onDownload(item)}><RiDownloadLine />Download</DropdownItem></DropdownPopover></Dropdown></span></div>)}{!visibleBills.length && <BrandEmptyState />}</div></OpportunityScrollRegion></section>
       </> : tab === "Documents" ? <>
-        <section className="bp-card bp-opportunity-support-card"><div className="bp-card-head"><h3><RiFolderLine />Documents ({visibleDocs.length})</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-opportunity-data-table" role="table" aria-label="Opportunity documents"><div className="bp-opportunity-data-header is-document" role="row"><span role="columnheader">Name</span><span role="columnheader">Size</span><span role="columnheader">Uploaded By</span><span role="columnheader">Uploaded On</span><span role="columnheader" aria-label="Actions" /></div>{visibleDocs.map(item => <div className="bp-opportunity-data-row is-document" role="row" key={item.id}><span className="bp-detail-doc-name" role="cell"><i><RiFolderLine /></i><strong>{item.name}</strong></span><span role="cell">—</span><span role="cell">—</span><span role="cell">—</span><span className="bp-opportunity-row-menu" role="cell"><Dropdown><DropdownTrigger className="bp-opportunity-row-menu-trigger" aria-label={`Actions for document ${item.name}`}>···</DropdownTrigger><DropdownPopover aria-label={`Actions for document ${item.name}`} placement="bottom end" className="w-[170px]" dialogClassName="gap-1"><DropdownItem onSelect={() => setDocumentPreview(item)}><RiEyeLine />View</DropdownItem><DropdownItem onSelect={() => downloadBrandDocument(item)}><RiDownloadLine />Download</DropdownItem></DropdownPopover></Dropdown></span></div>)}{!visibleDocs.length && <p className="bp-empty">No documents match this time range.</p>}</div></OpportunityScrollRegion></section>
+        <section className="bp-card bp-opportunity-support-card"><div className="bp-card-head"><h3><RiFolderLine />Documents ({visibleDocs.length})</h3><OpportunityTimeSelect value={timeFilter} onChange={setTimeFilter} /></div><OpportunityScrollRegion><div className="bp-opportunity-data-table" role="table" aria-label="Opportunity documents"><div className="bp-opportunity-data-header is-document" role="row"><span role="columnheader">Name</span><span role="columnheader">Size</span><span role="columnheader">Uploaded By</span><span role="columnheader">Uploaded On</span><span role="columnheader" aria-label="Actions" /></div>{visibleDocs.map(item => <div className="bp-opportunity-data-row is-document" role="row" key={item.id}><span className="bp-detail-doc-name" role="cell"><i><RiFolderLine /></i><strong>{item.name}</strong></span><span role="cell">—</span><span role="cell">—</span><span role="cell">—</span><span className="bp-opportunity-row-menu" role="cell"><Dropdown><DropdownTrigger className="bp-opportunity-row-menu-trigger" aria-label={`Actions for document ${item.name}`}>···</DropdownTrigger><DropdownPopover aria-label={`Actions for document ${item.name}`} placement="bottom end" className="w-[170px]" dialogClassName="gap-1"><DropdownItem onSelect={() => setDocumentPreview(item)}><RiEyeLine />View</DropdownItem><DropdownItem onSelect={() => downloadBrandDocument(item)}><RiDownloadLine />Download</DropdownItem></DropdownPopover></Dropdown></span></div>)}{!visibleDocs.length && <BrandEmptyState />}</div></OpportunityScrollRegion></section>
       </> : null}
         </main>
       </div>
@@ -1041,11 +1180,11 @@ function OpportunityDetail({ opportunity, returnLabel, brandName, coordinator, m
   );
 }
 
-function Reports({ range, onRange, opportunities: rows, meetings, invoices: bills, upcoming, completed, summary, onOpen }: { range: string; onRange: (range: string) => void; opportunities: Opportunity[]; meetings: Meeting[]; invoices: Invoice[]; upcoming: number; completed: number; summary: { total: number; paid: number; pending: number }; onOpen: (view: ViewId) => void }) {
+function Reports({ range, onRange, opportunities: rows, meetings, invoices: bills, upcoming, completed, summary }: { range: string; onRange: (range: string) => void; opportunities: Opportunity[]; meetings: Meeting[]; invoices: Invoice[]; upcoming: number; completed: number; summary: { total: number; paid: number; pending: number } }) {
   const [tab, setTab] = useState("Overview");
   const dealValue = rows.reduce((sum, item) => sum + (item.dealValue ?? 0), 0);
   const stageValues = stages.map(item => ({ label: item, value: rows.filter(row => row.stage === item).length }));
-  const stageColors = ["#8fa0b7", "#34b26b", "#4285f4", "#f14768", "#f6a313", "#1aa357", "#e3214e"];
+  const stageColors = Array.from({ length: stages.length }, (_, index) => `var(--bp-report-stage-${index + 1})`);
   const orderedDates = rows.map(item => item.created).sort();
   const firstDate = orderedDates.length ? new Date(`${orderedDates[0]}T00:00:00`).getTime() : 0;
   const lastDate = orderedDates.length ? new Date(`${orderedDates[orderedDates.length - 1]}T00:00:00`).getTime() : firstDate + 1;
@@ -1074,7 +1213,9 @@ function Reports({ range, onRange, opportunities: rows, meetings, invoices: bill
       ["Paid", summary.paid],
       ["Pending", summary.pending],
     ];
-    downloadXlsx("brand-report.xlsx", "Brand report", exportRows);
+    void import("@/modules/shared/xlsx-export").then(({ downloadXlsx }) => {
+      downloadXlsx("brand-report.xlsx", "Brand report", exportRows);
+    });
   }
 
   return (
@@ -1122,20 +1263,19 @@ function Reports({ range, onRange, opportunities: rows, meetings, invoices: bill
           </section>
           <div className="bp-report-side">
             <section className="bp-card bp-payment-card"><h3>Payment Status</h3><div className="bp-money"><div><span>Total Invoiced</span><strong>{inr(summary.total)}</strong></div><div className="is-paid"><span>Paid</span><strong>{inr(summary.paid)}</strong></div><div className="is-due"><span>Pending</span><strong>{inr(summary.pending)}</strong></div></div></section>
-            <section className="bp-card bp-trend-card"><div className="bp-card-head"><div><h3>Opportunity Trend</h3><p className="bp-note">New opportunities over time.</p></div><span>{rows.filter(item => item.stage === "Won").length} Won</span></div><svg className="bp-trend-chart" viewBox="0 0 600 190" role="img" aria-label="Opportunity trend over the selected range"><defs><linearGradient id="bp-trend-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#7546ed" stopOpacity=".25" /><stop offset="100%" stopColor="#7546ed" stopOpacity=".015" /></linearGradient></defs><g className="bp-trend-grid"><path d="M34 42 H562 M34 86 H562 M34 130 H562 M34 170 H562" /><text x="4" y="45">40</text><text x="4" y="89">30</text><text x="4" y="133">20</text></g><path className="bp-trend-area" d={trendArea} /><path className="bp-trend-line" d={trendLine} /><circle cx={trendCoords.at(-1)?.x ?? 562} cy={trendCoords.at(-1)?.y ?? 146} r="5" /><g className="bp-trend-labels"><text x="34" y="186">Start</text><text x="266" y="186">Mid-range</text><text x="520" y="186">Current</text></g></svg></section>
+            <section className="bp-card bp-trend-card"><div className="bp-card-head"><div><h3>Opportunity Trend</h3><p className="bp-note">New opportunities over time.</p></div><span>{rows.filter(item => item.stage === "Won").length} Won</span></div><svg className="bp-trend-chart" viewBox="0 0 600 190" role="img" aria-label="Opportunity trend over the selected range"><defs><linearGradient id="bp-trend-fill" x1="0" x2="0" y1="0" y2="1"><stop className="bp-trend-fill-start" offset="0%" /><stop className="bp-trend-fill-end" offset="100%" /></linearGradient></defs><g className="bp-trend-grid"><path d="M34 42 H562 M34 86 H562 M34 130 H562 M34 170 H562" /><text x="4" y="45">40</text><text x="4" y="89">30</text><text x="4" y="133">20</text></g><path className="bp-trend-area" d={trendArea} /><path className="bp-trend-line" d={trendLine} /><circle cx={trendCoords.at(-1)?.x ?? 562} cy={trendCoords.at(-1)?.y ?? 146} r="5" /><g className="bp-trend-labels"><text x="34" y="186">Start</text><text x="266" y="186">Mid-range</text><text x="520" y="186">Current</text></g></svg></section>
           </div>
         </div>
-        <section className="bp-card bp-recent-card"><div className="bp-card-head"><h3>Recent Opportunities</h3><button className="bp-link" onClick={() => onOpen("Opportunities")}>View All <RiArrowRightSLine /></button></div><ReportOpportunityTable rows={recent} /></section>
       </> : tab === "Opportunities" ? <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Opportunities</h3><span>{rows.length} in selected period</span></div><ReportOpportunityTable rows={recent.length ? [...recent, ...rows.filter(row => !recent.some(item => item.id === row.id))].slice(0, 12) : []} /></section>
-        : tab === "Meetings" ? <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Meeting Activity</h3><span>{upcoming} upcoming · {completed} completed</span></div><div className="bp-report-meetings">{meetings.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map(item => <div key={item.id}><span className="bp-datebadge"><span>{monthDay(item.date).month}</span><b>{monthDay(item.date).day}</b></span><div><strong>{item.title}</strong><small>{item.time} · {item.kind}</small></div><span className={`bp-status-pill ${item.status === "Completed" ? "is-approved" : "is-pending"}`}><i />{item.status}</span></div>)}</div></section>
+        : tab === "Meetings" ? <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Meeting Activity</h3><span>{upcoming} upcoming · {completed} completed</span></div><div className="bp-report-meetings">{meetings.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map(item => <div key={item.id}><span className="bp-datebadge"><span>{monthDay(item.date).month}</span><b>{monthDay(item.date).day}</b></span><div><strong>{item.title}</strong><small>{item.time} · {item.kind}</small></div><span className={`bp-status-pill ${item.status === "Completed" ? "is-approved" : "is-pending"}`}><i />{item.status}</span></div>)}{!meetings.length && <BrandEmptyState />}</div></section>
           : tab === "Deals" ? <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Deals</h3><span>{dealRows.length} active deal records</span></div><ReportOpportunityTable rows={dealRows.slice(0, 12)} showDeal /></section>
-            : <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Invoice Summary</h3><span>{bills.length} invoices for this brand</span></div><div className="bp-money bp-report-money"><div><span>Total Invoiced</span><strong>{inr(summary.total)}</strong></div><div className="is-paid"><span>Paid</span><strong>{inr(summary.paid)}</strong></div><div className="is-due"><span>Pending</span><strong>{inr(summary.pending)}</strong></div></div><table className="bp-table"><thead><tr>{["Invoice No.", "Opportunity Ref", "Invoice Date", "Amount", "Status"].map(item => <th key={item}>{item}</th>)}</tr></thead><tbody>{bills.map(item => <tr key={item.id}><td className="is-ref">{item.id}</td><td>{item.opportunityId}</td><td>{shortDate(item.date)}</td><td>{inr(item.amount)}</td><td>{item.status}</td></tr>)}</tbody></table></section>}
+            : <section className="bp-card bp-report-table-card"><div className="bp-card-head"><h3>Invoice Summary</h3><span>{bills.length} invoices for this brand</span></div><div className="bp-money bp-report-money"><div><span>Total Invoiced</span><strong>{inr(summary.total)}</strong></div><div className="is-paid"><span>Paid</span><strong>{inr(summary.paid)}</strong></div><div className="is-due"><span>Pending</span><strong>{inr(summary.pending)}</strong></div></div><table className={`bp-table bp-report-invoice-table${bills.length ? "" : " is-empty"}`}><thead><tr>{["Invoice No.", "Opportunity Ref", "Invoice Date", "Amount", "Status"].map(item => <th key={item}>{item}</th>)}</tr></thead><tbody>{bills.map(item => <tr key={item.id}><td className="is-ref">{item.id}</td><td>{item.opportunityId}</td><td>{shortDate(item.date)}</td><td>{inr(item.amount)}</td><td>{item.status}</td></tr>)}{!bills.length && <tr className="bp-empty-row"><td colSpan={5}><BrandEmptyState /></td></tr>}</tbody></table></section>}
     </div>
   );
 }
 
 function ReportOpportunityTable({ rows, showDeal = false }: { rows: Opportunity[]; showDeal?: boolean }) {
-  return <div className="bp-table-card"><table className="bp-table bp-report-opportunity-table"><thead><tr>{["Opportunity Ref", "Customer", "Franchise Model", "Stage", ...(showDeal ? ["Deal Value"] : []), "Last Activity"].map(item => <th key={item}>{item}</th>)}</tr></thead><tbody>{rows.map(item => <tr key={item.id}><td className="is-ref">{item.id}</td><td>{item.customer}</td><td>{item.model}</td><td><Chip variant="caption" color={stageColor[item.stage]}>{item.stage}</Chip></td>{showDeal && <td>{item.dealValue != null ? inr(item.dealValue) : "—"}</td>}<td>{item.activity} · {shortDate(item.created)}</td></tr>)}{!rows.length && <tr><td colSpan={showDeal ? 6 : 5} className="bp-empty">No opportunities for this report.</td></tr>}</tbody></table></div>;
+  return <div className={`bp-table-card bp-report-table-wrap${rows.length ? "" : " is-empty"}`}><table className={`bp-table bp-report-opportunity-table${rows.length ? "" : " is-empty"}`}><thead><tr>{["Opportunity Ref", "Customer", "Franchise Model", "Stage", ...(showDeal ? ["Deal Value"] : []), "Last Activity"].map(item => <th key={item}>{item}</th>)}</tr></thead><tbody>{rows.map(item => <tr key={item.id}><td className="is-ref">{item.id}</td><td>{item.customer}</td><td>{item.model}</td><td><Chip variant="caption" color={stageColor[item.stage]}>{item.stage}</Chip></td>{showDeal && <td>{item.dealValue != null ? inr(item.dealValue) : "—"}</td>}<td>{item.activity} · {shortDate(item.created)}</td></tr>)}{!rows.length && <tr className="bp-empty-row"><td colSpan={showDeal ? 6 : 5}><BrandEmptyState /></td></tr>}</tbody></table></div>;
 }
 
 type NoticeCategory = "Meetings" | "Opportunities" | "Deals" | "Invoices" | "System";
@@ -1217,7 +1357,7 @@ function NotificationsPanel({ notices, meetings, opportunities: rows, onRead, on
             <button type="button" className={`bp-notification-star${favorite ? " is-favorite" : ""}`} aria-label={favorite ? "Remove from favorites" : "Add to favorites"} title={favorite ? "Remove favorite" : "Add favorite"} onClick={() => toggleFavorite(item.id)}>{favorite ? <RiStarFill /> : <RiStarLine />}</button>
           </div>;
         })}</section>;
-      })}{!visible.length && <p className="bp-empty">No notifications in this view.</p>}</div>
+      })}{!visible.length && <BrandEmptyState />}</div>
     </section>
     {selected && (() => {
       const category = noticeCategory(selected); const Icon = notificationIcon(category);
@@ -1261,7 +1401,6 @@ function UsersView({ brandName, people, audits, admin, currentId, onDeactivate, 
   const [detailDraft, setDetailDraft] = useState<{ name: string; email: string; role: PortalRole }>({ name: "", email: "", role: "Brand Representative" });
   const selectedUser = people.find(item => item.id === selectedId) ?? null;
   const showSidePanel = !!selectedUser || activityOpen;
-  const activeCount = people.filter(item => item.status === "Active").length;
   function openPermissions(person: (typeof people)[number]) {
     setPermissionDraft(permissions[person.id] ?? []);
     setSelectedId(person.id);
@@ -1281,19 +1420,14 @@ function UsersView({ brandName, people, audits, admin, currentId, onDeactivate, 
       <header className="bp-hello"><div><h2>Users</h2><p>People who can sign in to {brandName}. A person belongs to this brand only.</p></div>{admin && <button className={`bp-users-activity-toggle${activityOpen ? " is-active" : ""}`} onClick={() => { setSelectedId(null); setPanelMode(null); setActivityOpen(value => !value); }} aria-expanded={activityOpen}><RiTimeLine />Activity</button>}</header>
       <div className={`bp-users-layout${showSidePanel ? " has-permissions" : ""}`}>
         <div className="bp-users-main">
-          <div className="bp-user-stats">
-            <div><span>Total users</span><strong>{people.length}</strong></div>
-            <div><span>Active users</span><strong>{activeCount}</strong></div>
-            <div><span>Inactive users</span><strong>{people.length - activeCount}</strong></div>
-          </div>
           <div className="bp-table-card bp-users-table-wrap">
-            <table className="bp-table bp-users-table">
+            <table className={`bp-table bp-users-table${people.length ? "" : " is-empty"}`}>
               <thead><tr>{["User", "Role", "Permissions", "Status", "Last login", ...(admin ? ["Actions"] : [])].map(item => <th key={item}>{item}</th>)}</tr></thead>
               <tbody>
                 {people.map(person => {
                   const grants = permissions[person.id] ?? [];
                   return <tr key={person.id}>
-                    <td><span className="bp-row-person"><i>{initials(person.name)}</i><span><strong>{person.name}</strong><small>{person.email}</small></span></span></td>
+                    <td><span className="bp-row-person"><Avatar size="sm" personName={person.name} alt="" /><span><strong>{person.name}</strong><small>{person.email}</small></span></span></td>
                     <td><span className={`bp-user-role${person.role === "Brand Admin" ? " is-admin" : ""}`}>{person.role}</span></td>
                     <td><span className="bp-user-permission-summary">{person.role === "Brand Admin" ? "All access" : grants.length ? grants.join(", ") : "No access"}</span></td>
                     <td><Chip variant="caption" color={person.status === "Active" ? "lime" : "gray"}>{person.status}</Chip></td>
@@ -1311,13 +1445,14 @@ function UsersView({ brandName, people, audits, admin, currentId, onDeactivate, 
                     </div></td>}
                   </tr>;
                 })}
+                {!people.length && <tr className="bp-empty-row"><td colSpan={admin ? 6 : 5}><BrandEmptyState /></td></tr>}
               </tbody>
             </table>
           </div>
         </div>
         {selectedUser && panelMode && <aside className="bp-permission-panel" aria-label={`${panelMode === "permissions" ? "Manage permissions for" : panelMode === "edit" ? "Edit details for" : "Details for"} ${selectedUser.name}`}>
           <div className="bp-permission-panel-head"><div><h3>{panelMode === "permissions" ? "Manage permissions" : panelMode === "edit" ? "Edit user details" : "User details"}</h3><p>{panelMode === "permissions" ? "Update what this user can access in the brand portal." : panelMode === "edit" ? "Update this person's brand account details." : "Account and access details for this brand user."}</p></div><button aria-label="Close user panel" onClick={() => { setSelectedId(null); setPanelMode(null); }}><RiCloseLine /></button></div>
-          <div className="bp-permission-user"><i>{initials(panelMode === "edit" ? detailDraft.name || selectedUser.name : selectedUser.name)}</i><span><strong>{panelMode === "edit" ? detailDraft.name || selectedUser.name : selectedUser.name}</strong><small>{panelMode === "edit" ? detailDraft.role : selectedUser.role}</small></span></div>
+          <div className="bp-permission-user"><Avatar size="md" personName={panelMode === "edit" ? detailDraft.name || selectedUser.name : selectedUser.name} alt="" /><span><strong>{panelMode === "edit" ? detailDraft.name || selectedUser.name : selectedUser.name}</strong><small>{panelMode === "edit" ? detailDraft.role : selectedUser.role}</small></span></div>
           {panelMode === "permissions" ? <>
             <div className="bp-permission-list">
               {permissionOptions.map(item => {
@@ -1342,7 +1477,7 @@ function UsersView({ brandName, people, audits, admin, currentId, onDeactivate, 
         </aside>}
         {activityOpen && <aside className="bp-permission-panel bp-user-activity-panel" aria-label="Brand user activity">
           <div className="bp-permission-panel-head"><div><h3>Recent activity</h3><p>Latest actions across {brandName}.</p></div><button aria-label="Close activity" onClick={() => setActivityOpen(false)}><RiCloseLine /></button></div>
-          <div className="bp-user-activity-table-wrap"><table className="bp-user-activity-table"><thead><tr><th>Name</th><th>Activity</th><th>Date</th><th>Time</th></tr></thead><tbody>{audits.slice(0, 12).map(item => { const [date, time] = item.when.split(","); return <tr key={item.id}><td>{item.user}</td><td><strong>{item.action}</strong><small>{item.related}</small></td><td>{date?.trim() || item.when}</td><td>{time?.trim() || "—"}</td></tr>; })}{!audits.length && <tr><td className="bp-user-activity-empty" colSpan={4}>No activity yet.</td></tr>}</tbody></table></div>
+          <div className="bp-user-activity-table-wrap"><table className={`bp-user-activity-table${audits.length ? "" : " is-empty"}`}><thead><tr><th>Name</th><th>Activity</th><th>Date</th><th>Time</th></tr></thead><tbody>{audits.slice(0, 12).map(item => { const [date, time] = item.when.split(","); return <tr key={item.id}><td>{item.user}</td><td><strong>{item.action}</strong><small>{item.related}</small></td><td>{date?.trim() || item.when}</td><td>{time?.trim() || "—"}</td></tr>; })}{!audits.length && <tr className="bp-empty-row"><td colSpan={4}><BrandEmptyState /></td></tr>}</tbody></table></div>
         </aside>}
       </div>
     </div>

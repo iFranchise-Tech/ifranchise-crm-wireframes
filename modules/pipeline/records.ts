@@ -24,17 +24,14 @@ export function pipelineStageTransitions(stageId: string, stages: PipelineStage[
 
 /** Drag moves stay adjacent while allowing a simple one-stage correction in either direction. */
 export function pipelineAdjacentStages(stageId: string, stages: PipelineStage[]): string[] {
-  const index = stages.findIndex(stage => stage.id === stageId);
-  if (index < 0 || ["won", "lost"].includes(stageId)) return [];
-  const previous = index > 0 ? stages[index - 1] : undefined;
-  const next = stages[index + 1];
-  return [previous, next]
-    .filter((stage): stage is PipelineStage => Boolean(stage && stage.id !== "lost"))
-    .map(stage => stage.id);
+  if (!stages.some(stage => stage.id === stageId) || ["won", "lost"].includes(stageId)) return [];
+  const outgoing = pipelineStageTransitions(stageId, stages);
+  const incoming = stages.filter(stage => pipelineStageTransitions(stage.id, stages).includes(stageId)).map(stage => stage.id);
+  return [...new Set([...incoming, ...outgoing])].filter(id => stages.some(stage => stage.id === id));
 }
 
 const nextActions: Record<string, string> = {
-  new: "Log initial contact", rnr: "Log RNR attempt", cold: "Log brand deck follow-up",
+  new: "Log initial contact", rnr: "Retry call (RNR 1)", cold: "Share brand deck",
   "manager-meeting": "Log manager meeting", warm: "Log brand meeting follow-up",
   "brand-meeting": "Log brand meeting", hot: "Log token follow-up", token: "Review payment",
   won: "Log onboarding handoff", lost: "View lost details",
@@ -59,7 +56,7 @@ export function prepareOpportunityMove(item: Opportunity, targetId: string, stag
     ...item, stageId: targetId, rnrStep: targetId === "rnr" ? 1 : undefined,
     nextAction: nextActions[targetId] ?? `Follow up for ${target.name}`, lastActivity: "Just now",
     ...(enteringMeeting ? { meetingComplete: false, meetingMinutes: undefined } : {}),
-    history: [{ stage: target.name, at, note: targetId === "rnr" ? `Entered RNR · RNR 1 · ${day}` : undefined }, ...item.history],
+    history: [{ stage: target.name, at, note: targetId === "rnr" ? `RNR update ${day}` : undefined }, ...item.history],
   } };
 }
 

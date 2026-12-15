@@ -8,16 +8,11 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SelectItem } from "@/components/base/select/select";
-import { portraitFor } from "@/modules/users-roles/portrait";
 import type { Category, SourceLead } from "../types";
 import { LeadSelect } from "./lead-fields";
 
 const pageSize = 6;
 const statusColor: Record<SourceLead["status"], ChipColor> = { New: "purple", "In Progress": "yellow", Qualified: "lime", Converted: "blue" };
-
-function initials(name: string) {
-  return (name.trim()[0] ?? "").toUpperCase();
-}
 
 function firstName(name: string) {
   return name.split(" ").filter(Boolean)[0] ?? name;
@@ -129,7 +124,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                   <td onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${row.name}`} checked={picked.has(row.id)} onChange={() => setPicked(currentSet => { const next = new Set(currentSet); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; })} /></td>
                   <td>
                     <span className="ld-source-person">
-                      <Avatar size="sm" initials={initials(row.name)} alt="" className="ld-initials" />
+                      <Avatar size="sm" personName={row.name} alt="" />
                       <span><strong>{row.name}</strong><em>{row.code}</em></span>
                     </span>
                   </td>
@@ -137,7 +132,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                   <td>{row.investment}</td>
                   <td>
                     <span className="ld-source-person">
-                      <Avatar size="sm" src={portraitFor(row.owner)} initials={initials(row.owner)} alt="" />
+                      <Avatar size="sm" personName={row.owner} alt="" />
                       <strong>{firstName(row.owner)}</strong>
                     </span>
                   </td>

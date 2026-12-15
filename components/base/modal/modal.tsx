@@ -151,6 +151,8 @@ export interface ModalProps extends Omit<ModalOverlayProps, "children" | "classN
   className?: string;
   /** Classes on the full-screen overlay, e.g. to align the panel to the top. */
   overlayClassName?: string;
+  /** Classes on the modal container, useful for side panels with a custom width. */
+  modalClassName?: string;
   children: ReactNode | ((renderProps: DialogRenderProps) => ReactNode);
 }
 
@@ -160,6 +162,7 @@ export function Modal({
   "aria-label": ariaLabel,
   className,
   overlayClassName,
+  modalClassName,
   isDismissable = true,
   children,
   ...props
@@ -169,7 +172,7 @@ export function Modal({
   return (
     <AriaModalOverlay {...props} dir={direction} isDismissable={isDismissable} className={cx(styles.overlay, overlayClassName)}>
       <div aria-hidden className={styles.backdrop} />
-      <AriaModal className={cx(styles.modal, styles.size[size])}>
+      <AriaModal className={cx(styles.modal, styles.size[size], modalClassName)}>
         <ModalDialog role={role} aria-label={ariaLabel} className={className}>
           {children}
         </ModalDialog>

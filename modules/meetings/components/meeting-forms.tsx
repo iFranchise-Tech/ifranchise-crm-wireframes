@@ -4,8 +4,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
 import { CalendarDate, parseDate } from "@internationalized/date";
 import { RiCalendarLine, RiCheckLine } from "@remixicon/react";
-import { Avatar } from "@/components/base/avatar/avatar";
 import { DateCalendar } from "@/components/base/date-picker/date-calendar";
+import { personPortraitFor } from "@/components/base/avatar/person-icon";
 import { Dropdown, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -15,22 +15,34 @@ import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { assigneesFor, canManageRecord, changeFollowUp, changeMeeting, createFollowUp, createMeeting, displayTime, fromIst, istParts, meetingConflict, meetingProfiles } from "../records";
 import { updateMeetings, withCustomer } from "../store";
-import { MeetingPlatformLogo } from "./meeting-platform";
-import type { ActivitySource, CustomerRecord, FollowUp, FollowUpDraft, Meeting, MeetingAction, MeetingAssistant, MeetingDraft, MeetingPlatform, MeetingProfile, MeetingsState, Minutes } from "../types";
+import { deleteMeetingFromCalendar, syncMeetingToCalendar } from "../integrations/client-sync";
+import type { ActivitySource, CustomerRecord, FollowUp, FollowUpDraft, Meeting, MeetingAction, MeetingDraft, MeetingProfile, MeetingsState, Minutes } from "../types";
 
 export const fieldClass = "border border-border-button-default bg-background-primary-default text-text-primary";
+function orbitParticipantName(name: string) {
+  const fullName = name.trim().toLocaleLowerCase("en");
+  if (fullName === "mohammad abrar") return "Abrar";
+  if (fullName === "gangaram sumanth reddy") return "Sumanth";
+  if (fullName === "abdul khader syed") return "Abdul";
+  return name.split(/\s+/)[0];
+}
+export function MeetingProfileIcon({ size = "md", name, className }: { size?: "sm" | "md" | "lg"; name: string; className?: string }) {
+  const isSumanth = name.trim().toLocaleLowerCase("en") === "gangaram sumanth reddy";
+  return <span aria-hidden="true" data-profile={isSumanth ? "sumanth" : undefined} className={`mf-scheduler-profile-icon mf-scheduler-profile-icon-${size} ${className ?? ""}`}><Image src={personPortraitFor(name)} width={980} height={980} alt="" /></span>;
+}
 export function Choice({ label, value, onChange, options, required = false, placeholder, className }: { label: string; value: string; onChange: (value: string) => void; options: (string | { id: string; name: string })[]; required?: boolean; placeholder?: string; className?: string }) {
   return <Select label={label} selectedKey={value || null} onSelectionChange={key => onChange(String(key))} isRequired={required} placeholder={placeholder ?? `Select ${label.toLowerCase()}`} className={className} triggerClassName={fieldClass}>{options.map(option => { const item = typeof option === "string" ? { id: option, name: option } : option; return <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>; })}</Select>;
 }
-function suggestedMeetingStart(date: string) {
+function suggestedMeetingStart(date: string, initialTime?: string) {
   const today = istParts(Date.now()).date;
   let selectedDate = date || today;
+  if (initialTime) return fromIst(selectedDate, initialTime < "09:00" ? "09:00" : initialTime > "19:00" ? "19:00" : initialTime);
   let minutes = 10 * 60;
   if (selectedDate === today) {
     const current = istParts(Date.now()).time.split(":").map(Number);
     minutes = Math.max(minutes, Math.ceil((current[0] * 60 + current[1] + 30) / 30) * 30);
   }
-  if (minutes > 18 * 60 + 30) minutes = 18 * 60 + 30;
+  if (minutes > 19 * 60) minutes = 19 * 60;
   const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   return fromIst(selectedDate, time);
 }
@@ -58,10 +70,10 @@ export function DateTimeFields({ value, onChange, label = "Due" }: { value: stri
     <Choice label={`${label} time (IST)`} required value={time} onChange={next => { setTime(next); onChange(fromIst(date, next)); }} options={times.sort().map(value => { const [hour, minute] = value.split(":").map(Number); return { id: value, name: `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}` }; })} placeholder="Select a time" />
   </div>;
 }
-export function FollowUpForm({ state, profile, record, source, onClose, onSaved }: { state: MeetingsState; profile: MeetingProfile; record?: CustomerRecord; source?: ActivitySource; onClose: () => void; onSaved?: (id: string) => void }) {
+export function FollowUpForm({ state, profile, record, source, initialDate, initialTime, onClose, onSaved }: { state: MeetingsState; profile: MeetingProfile; record?: CustomerRecord; source?: ActivitySource; initialDate?: string; initialTime?: string; onClose: () => void; onSaved?: (id: string) => void }) {
   const working = record ? withCustomer(state, record) : state;
   const records = working.records.filter(item => canManageRecord(profile, item));
-  const [draft, setDraft] = useState<FollowUpDraft>({ recordId: record?.id ?? "", linkType: "Enquiry", title: "", description: "", assignedTo: record?.owner && assigneesFor(profile, working.records).includes(record.owner) ? record.owner : assigneesFor(profile, working.records)[0] ?? "", dueAt: "", priority: "Medium", source });
+  const [draft, setDraft] = useState<FollowUpDraft>({ recordId: record?.id ?? "", linkType: "Enquiry", title: "", description: "", assignedTo: record?.owner && assigneesFor(profile, working.records).includes(record.owner) ? record.owner : assigneesFor(profile, working.records)[0] ?? "", dueAt: initialDate ? fromIst(initialDate, initialTime ?? "10:00") : "", priority: "Medium", source });
   const [error, setError] = useState("");
   const selected = working.records.find(item => item.id === draft.recordId);
   const patch = (value: Partial<FollowUpDraft>) => setDraft(current => ({ ...current, ...value }));
@@ -87,7 +99,7 @@ export function FollowUpForm({ state, profile, record, source, onClose, onSaved 
     </>}
   </FormDialog>;
 }
-export function MeetingForm({ state, profile, record, initialDate, onClose, onSaved }: { state: MeetingsState; profile: MeetingProfile; record?: CustomerRecord; initialDate?: string; onClose: () => void; onSaved?: (id: string) => void }) {
+export function MeetingForm({ state, profile, record, initialDate, initialTime, onClose, onSaved }: { state: MeetingsState; profile: MeetingProfile; record?: CustomerRecord; initialDate?: string; initialTime?: string; onClose: () => void; onSaved?: (id: string) => void }) {
   const working = record ? withCustomer(state, record) : state;
   const records = working.records.filter(item => item.opportunityId && canManageRecord(profile, item));
   const chosen = record ? working.records.find(item => item.id === record.id) : undefined;
@@ -96,46 +108,77 @@ export function MeetingForm({ state, profile, record, initialDate, onClose, onSa
   const [step, setStep] = useState(1);
   const [error, setError] = useState("");
   const [scheduledMeeting, setScheduledMeeting] = useState<Meeting | null>(null);
-  const [draft, setDraft] = useState<MeetingDraft>({ recordId: chosen?.id ?? "", opportunityId: chosen?.opportunityId ?? "", title: "", category: "Follow-up meeting", format: "Virtual", platform: "Google Meet", assistant: "Rube", summarizeCall: true, captureActionItems: true, assistLive: false, startAt: suggestedMeetingStart(initialDate ?? ""), duration: 30, assignedTo: initialOwner, participants: initialOwner ? [initialOwner] : [], manager: "", brandRepresentative: "", brandEmail: "", customerEmail: chosen?.email ?? "", agenda: "", remarks: "", location: "", address: "", meetLink: "" });
-  const patch = (value: Partial<MeetingDraft>) => setDraft(current => ({ ...current, ...value }));
+  const [draft, setDraft] = useState<MeetingDraft>({ recordId: chosen?.id ?? "", opportunityId: chosen?.opportunityId ?? "", title: "", category: "Follow-up meeting", format: "Virtual", platform: "Google Meet", assistant: "None", summarizeCall: false, captureActionItems: false, assistLive: false, startAt: suggestedMeetingStart(initialDate ?? "", initialTime), duration: 30, assignedTo: initialOwner, participants: initialOwner ? [initialOwner] : [], manager: "", brandRepresentative: "", brandEmail: "", customerEmail: chosen?.email ?? "", agenda: "", remarks: "", location: "", address: "", meetingLink: null, addGoogleMeetConference: true });
+  const [teamSelections, setTeamSelections] = useState<string[]>(initialOwner ? [initialOwner] : []);
+  const patch = (value: Partial<MeetingDraft>) => {
+    const nextDraft = { ...draft, ...value };
+    const nextRecord = working.records.find(item => item.id === nextDraft.recordId);
+    const requiredParticipants = [nextDraft.assignedTo, nextRecord?.owner, ...(nextDraft.category === "Manager meeting" ? [nextDraft.manager] : [])].filter((name): name is string => Boolean(name));
+    nextDraft.participants = [...new Set([...nextDraft.participants, ...requiredParticipants])];
+    setDraft(nextDraft);
+    if (error && validateStep(nextDraft) !== error) setError("");
+  };
   const selected = working.records.find(item => item.id === draft.recordId);
+  const attendeeNames = [...new Set([selected?.name, ...draft.participants].filter((name): name is string => Boolean(name)))];
+  const attendeeColumns = attendeeNames.length <= 1 ? 1 : attendeeNames.length === 3 ? 3 : attendeeNames.length <= 4 ? 2 : attendeeNames.length <= 6 ? 3 : 4;
+  const attendeeRows = Math.max(1, Math.ceil(attendeeNames.length / attendeeColumns));
+  const attendeePreviewHeight = `${22 + Math.max(0, attendeeRows - 2) * 4.25}rem`;
+  const attendeeGridStyle = { gridTemplateColumns: `repeat(${attendeeColumns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${attendeeRows}, minmax(0, 1fr))` };
   const day = istParts(draft.startAt).date || initialDate || "";
   const time = istParts(draft.startAt).time || "10:00";
   const today = istParts(Date.now()).date;
   const minimumDate = parseDate(today);
   const calendarValue = day ? parseDate(day) : null;
-  const times = Array.from({ length: 22 }, (_, index) => `${String(8 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`);
-  const platforms: MeetingPlatform[] = ["Google Meet", "Zoom", "Microsoft Teams"];
+  const times = Array.from({ length: 21 }, (_, index) => `${String(9 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`).filter(value => {
+    const [hour, minute] = value.split(":").map(Number);
+    return hour * 60 + minute + draft.duration <= 19 * 60;
+  });
   const dayMeetings = working.meetings.filter(meeting => istParts(meeting.startAt).date === day && meeting.status !== "Cancelled");
-  const scheduleHours = Array.from({ length: 11 }, (_, index) => index + 8);
-  const assistantOptions: { value: MeetingAssistant; label: string; mark: string }[] = [
-    { value: "None", label: "No assistant", mark: "–" },
-    { value: "Rube", label: "Meeting notes", mark: "N" },
-    { value: "Aether", label: "Sales coach", mark: "S" },
-    { value: "Syntax", label: "Action tracker", mark: "A" },
-    { value: "Theo", label: "Account copilot", mark: "C" },
-    { value: "Clara", label: "Customer insights", mark: "I" },
-  ];
-  const selectedAssistant = assistantOptions.find(option => option.value === draft.assistant) ?? assistantOptions[1];
-  function selectRecord(recordId: string) { const item = records.find(row => row.id === recordId); if (!item) return; patch({ recordId, opportunityId: item.opportunityId ?? "", customerEmail: item.email, assignedTo: item.owner, participants: [...new Set([item.owner, draft.assignedTo].filter(Boolean))] }); }
+  const bookedCalendarDates = [...new Set(working.meetings.filter(meeting => meeting.status !== "Cancelled").map(meeting => istParts(meeting.startAt).date))];
+  const scheduleHours = Array.from({ length: 11 }, (_, index) => index + 9);
+  function selectRecord(recordId: string) { const item = records.find(row => row.id === recordId); if (!item) return; setTeamSelections(item.owner ? [item.owner] : []); patch({ recordId, opportunityId: item.opportunityId ?? "", customerEmail: item.email, assignedTo: item.owner, participants: [...new Set([item.owner, draft.assignedTo].filter(Boolean))] }); }
   function setMeetingDate(date: string) { patch({ startAt: fromIst(date, time) }); }
   function setMeetingTime(value: string) { patch({ startAt: fromIst(day, value) }); }
-  function hasTimeConflict(value: string) { if (!day || !draft.recordId) return false; return !!meetingConflict(working.meetings, { ...draft, startAt: fromIst(day, value) }); }
-  function validateStep() {
-    if (step === 1) { if (!draft.title.trim()) return "Add a meeting title."; if (!draft.recordId) return "Choose a customer opportunity."; }
+  function setMeetingDuration(duration: number) {
+    const [hour, minute] = time.split(":").map(Number);
+    const selectedMinutes = hour * 60 + minute;
+    const latestStart = 19 * 60 - duration;
+    const adjustedMinutes = selectedMinutes > latestStart ? Math.floor(latestStart / 30) * 30 : selectedMinutes;
+    const adjustedTime = `${String(Math.floor(adjustedMinutes / 60)).padStart(2, "0")}:${String(adjustedMinutes % 60).padStart(2, "0")}`;
+    patch({ duration, ...(adjustedTime !== time ? { startAt: fromIst(day || today, adjustedTime) } : {}) });
+  }
+  function hasTimeConflict(value: string, candidate: MeetingDraft = draft) {
+    const candidateDay = istParts(candidate.startAt).date || initialDate || "";
+    if (!candidateDay || !candidate.recordId) return false;
+    return !!meetingConflict(working.meetings, { ...candidate, startAt: fromIst(candidateDay, value) });
+  }
+  function validateStep(candidate: MeetingDraft = draft) {
+    const candidateRecord = working.records.find(item => item.id === candidate.recordId);
+    const candidateDay = istParts(candidate.startAt).date || initialDate || "";
+    const candidateTime = istParts(candidate.startAt).time || "10:00";
+    if (step === 1) { if (!candidate.title.trim()) return "Add a meeting title."; if (!candidate.recordId) return "Choose a customer opportunity."; }
     if (step === 2) {
-      if (!draft.agenda.trim()) return "Add a short meeting agenda.";
-      if (!draft.assignedTo) return "Choose the responsible employee.";
-      if (!draft.participants.includes(draft.assignedTo) || (selected && !draft.participants.includes(selected.owner))) return "Keep the opportunity owner and responsible employee in the meeting.";
-      if (draft.category === "Manager meeting" && (!draft.manager || !draft.participants.includes(draft.manager))) return "Choose a manager and include them as a participant.";
-      if (draft.category === "Brand meeting" && (!draft.brandRepresentative.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.brandEmail))) return "Add a valid brand representative name and email.";
-      if (draft.format === "Virtual" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.customerEmail)) return "Add a valid customer email for this virtual meeting.";
+      if (!candidate.agenda.trim()) return "Add a short meeting agenda.";
+      if (!candidate.assignedTo) return "Choose the responsible employee.";
+      if (!candidate.participants.includes(candidate.assignedTo) || (candidateRecord && !candidate.participants.includes(candidateRecord.owner))) return "Keep the opportunity owner and responsible employee in the meeting.";
+      if (candidate.category === "Manager meeting" && (!candidate.manager || !candidate.participants.includes(candidate.manager))) return "Choose a manager and include them as a participant.";
+      if (candidate.category === "Brand meeting" && (!candidate.brandRepresentative.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate.brandEmail))) return "Add a valid brand representative name and email.";
+      if (candidate.format === "Virtual" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate.customerEmail)) return "Add a valid customer email for this virtual meeting.";
     }
-    if (step === 3) { if (!day || !draft.startAt) return "Choose a meeting date and time."; if (Date.parse(draft.startAt) <= Date.now()) return "Choose a future time."; if (hasTimeConflict(time)) return "That time conflicts with another CRM meeting. Choose a free time."; }
-    if (step === 4 && draft.format === "In person" && (!draft.location.trim() || !draft.address.trim())) return "Add the meeting location and full address.";
+    if (step === 3) { if (!candidateDay || !candidate.startAt) return "Choose a meeting date and time."; if (Date.parse(candidate.startAt) <= Date.now()) return "Choose a future time."; if (hasTimeConflict(candidateTime, candidate)) return "That time conflicts with another CRM meeting. Choose a free time."; }
+    if (step === 4 && candidate.format === "In person" && (!candidate.location.trim() || !candidate.address.trim())) return "Add the meeting location and full address.";
     return "";
   }
   function continueStep() { const message = validateStep(); if (message) { setError(message); return; } setError(""); setStep(current => Math.min(4, current + 1)); }
+  async function syncSavedMeetingToGoogle(meeting: Meeting) {
+    try {
+      const synced = await syncMeetingToCalendar(meeting);
+      if (!synced) return;
+      updateMeetings(current => ({ ...current, meetings: current.meetings.map(item => item.id === meeting.id ? { ...item, externalEventId: synced.externalEventId, externalConferenceId: synced.externalConferenceId, meetingLink: synced.meetingLink, conferenceProvider: synced.meetingLink ? "google_meet" : "none", syncState: synced.syncState, lastSyncedAt: synced.lastSyncedAt } : item) }));
+    } catch {
+      updateMeetings(current => ({ ...current, meetings: current.meetings.map(item => item.id === meeting.id ? { ...item, syncState: "sync_failed" } : item) }));
+    }
+  }
   function submit(event: FormEvent) {
     event.preventDefault(); const message = validateStep(); if (message) { setError(message); return; }
     if (scheduledMeeting) return;
@@ -147,6 +190,7 @@ export function MeetingForm({ state, profile, record, initialDate, onClose, onSa
         return next;
       });
       setScheduledMeeting(saved);
+      void syncSavedMeetingToGoogle(saved);
       const savedId = saved.id;
       window.setTimeout(() => { onSaved?.(savedId); onClose(); }, 1100);
     } catch (failure) { setError((failure as Error).message); }
@@ -172,76 +216,76 @@ export function MeetingForm({ state, profile, record, initialDate, onClose, onSa
               const isDraftHour = Number(time.split(":")[0]) === hour;
               return <div className="mf-scheduler-day-preview-row" key={hour}><span>{hourLabel}</span><div><i aria-hidden="true" />{events.map(meeting => <strong className="mf-scheduler-day-preview-event" key={meeting.id}>{meeting.title}</strong>)}{isDraftHour && <strong className="mf-scheduler-day-preview-event is-draft">{draft.title || "New meeting"}</strong>}</div></div>;
             })}</div>
-            <div className="mf-scheduler-preview-footer"><span>CRM schedule</span><span>IST</span></div>
-          </div> : step === 4 && draft.format === "Virtual" ? <div className="mf-scheduler-call-preview">
-            <div className="mf-scheduler-call-header"><span className="mf-scheduler-call-platform-icon"><MeetingPlatformLogo platform={draft.platform ?? "Google Meet"} className="size-5" /></span><strong>{draft.platform ?? "Video meeting"}</strong></div>
-            <div className="mf-scheduler-call-grid">{[selected?.name, ...draft.participants].filter((name): name is string => Boolean(name)).slice(0, 3).map(name => <div className="mf-scheduler-call-person" key={name}><Avatar size="md" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt="" /><span>{name.split(/\s+/)[0]}</span></div>)}<div className="mf-scheduler-call-assistant"><Image src="/brand/ifranchise-logo.png" width={48} height={46} alt="iFranchise" /><strong>{selectedAssistant.label}</strong><span>Ready to assist</span></div></div>
-            <div className="mf-scheduler-call-footer"><span>{draft.summarizeCall ? "✓ Summary" : "Summary off"}</span><span>{draft.captureActionItems ? "✓ Action items" : "Action items off"}</span></div>
-          </div> : step === 4 ? <div className="mf-scheduler-inperson-preview">
-            <div className="mf-scheduler-inperson-art" aria-hidden="true"><div className="mf-scheduler-inperson-orbit" /><div className="mf-scheduler-inperson-pin"><RiCalendarLine /></div><span className="mf-scheduler-inperson-spark">✦</span></div>
+          </div> : step === 4 && draft.format === "Virtual" ? <div className="mf-scheduler-call-preview" style={{ height: attendeePreviewHeight, minHeight: attendeePreviewHeight }}>
+            <div className="mf-scheduler-call-header"><Image src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" /><strong>{draft.platform ?? "Google Meet"}</strong></div>
+            <div className={`mf-scheduler-call-grid${attendeeNames.length === 2 ? " is-two" : attendeeNames.length === 3 ? " is-three" : ""}`} style={attendeeGridStyle}>{attendeeNames.map(name => <div className="mf-scheduler-call-person" key={name}><MeetingProfileIcon className="mf-scheduler-avatar" size={attendeeRows > 2 ? "sm" : "md"} name={name} /><span>{name.split(/\s+/)[0]}</span></div>)}</div>
+          </div> : step === 4 ? <div className="mf-scheduler-inperson-preview" style={{ height: attendeePreviewHeight, minHeight: attendeePreviewHeight }}>
             <div className="mf-scheduler-inperson-copy"><span className="mf-scheduler-eyebrow">IN PERSON</span><strong>{draft.title || "Meeting with your customer"}</strong><span>{previewDate} · {time} IST · {draft.duration} min</span></div>
             <div className="mf-scheduler-inperson-location"><span className="mf-scheduler-inperson-location-icon"><RiCalendarLine /></span><div><small>MEETING LOCATION</small><strong>{draft.location || "Add a meeting location"}</strong><span>{draft.address || "Your address will appear here"}</span></div></div>
-            <div className="mf-scheduler-inperson-attendees"><span className="mf-scheduler-eyebrow">ATTENDEES</span><div>{[selected?.name, ...draft.participants].filter((name): name is string => Boolean(name)).slice(0, 5).map(name => <Avatar key={name} size="sm" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt={name} />)}</div><span>{draft.participants.length + (selected ? 1 : 0)} people invited</span></div>
-            <div className="mf-scheduler-preview-footer"><span>Calendar invite</span><span>Ready to schedule</span></div>
+            <div className="mf-scheduler-inperson-attendees"><div className="mf-scheduler-inperson-attendee-heading"><span className="mf-scheduler-eyebrow">ATTENDEES</span><span>{attendeeNames.length} people invited</span></div><div className="mf-scheduler-inperson-attendee-list">{attendeeNames.map(name => <span className="mf-scheduler-attendee-item" key={name} role="img" aria-label={name} tabIndex={0}><MeetingProfileIcon className="mf-scheduler-avatar" size="sm" name={name} /><span className="mf-scheduler-attendee-name-pill" aria-hidden="true">{name}</span></span>)}</div></div>
           </div> : <>
-            <div className="mf-scheduler-event-card"><div className="mf-scheduler-date-badge"><span>{day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-US", { month: "short", timeZone: "Asia/Kolkata" }) : "DATE"}</span><strong>{day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-US", { day: "numeric", timeZone: "Asia/Kolkata" }) : "—"}</strong></div><div className="mf-scheduler-event-copy"><span className="mf-scheduler-eyebrow">MEETING PREVIEW</span><strong>{draft.title || "Untitled meeting"}</strong><span>{previewDate} · {time} IST · {draft.duration} min</span></div></div>
-            <div className="mf-scheduler-customer-card"><span className="mf-scheduler-customer-mark">{selected ? selected.name.trim().split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase() : "?"}</span><div><small>WITH CUSTOMER</small><strong>{selected?.name ?? "Choose a customer"}</strong><span>{selected?.brand ?? "Opportunity meeting"}</span></div></div>
+            {step !== 2 && <div className="mf-scheduler-event-card"><div className="mf-scheduler-date-badge"><span>{day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-US", { month: "short", timeZone: "Asia/Kolkata" }) : "DATE"}</span><strong>{day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-US", { day: "numeric", timeZone: "Asia/Kolkata" }) : "—"}</strong></div><div className="mf-scheduler-event-copy"><span className="mf-scheduler-eyebrow">Invitation</span><strong>{draft.title || "Untitled meeting"}</strong><span>{previewDate} · {time} IST · {draft.duration} min</span></div></div>}
+            <div className="mf-scheduler-customer-card"><MeetingProfileIcon className="mf-scheduler-avatar" size="md" name={selected?.name ?? ""} /><div><small>With</small><strong>{selected?.name ?? "Choose a customer"}</strong><span>{selected?.brand ?? "Opportunity meeting"}</span></div></div>
             {step === 2 && <div className="mf-scheduler-join-orbit" aria-label={`${draft.participants.length} selected team participants`}>
               <div className="mf-scheduler-join-orbit-ring" aria-hidden="true" />
               <div className="mf-scheduler-join-orbit-center" aria-hidden="true"><Image src="/brand/ifranchise-logo.png" width={48} height={46} alt="iFranchise" /></div>
               {draft.participants.map((name, index) => {
                 const angle = -90 + (index * 360) / Math.max(draft.participants.length, 1);
                 return <div className="mf-scheduler-join-orbit-person" key={name} style={{ transform: `translate(-50%, -50%) rotate(${angle}deg) translateY(-7.5rem) rotate(${-angle}deg)` }}>
-                  <Avatar size="md" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt={name} />
-                  <span>{name.split(/\s+/)[0]}</span>
+                  <MeetingProfileIcon className="mf-scheduler-avatar" size="md" name={name} />
+                  <span>{orbitParticipantName(name)}</span>
                 </div>;
               })}
               {!draft.participants.length && <span className="mf-scheduler-join-orbit-empty">Choose teammates to add them</span>}
             </div>}
-            {step > 2 && <div className="mf-scheduler-participant-preview"><span className="mf-scheduler-eyebrow">ATTENDEES</span><div className="mf-scheduler-avatar-stack">{draft.participants.slice(0, 5).map(name => <Avatar key={name} size="sm" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt={name} />)}{!draft.participants.length && <span className="mf-scheduler-muted">Add your team</span>}</div><span>{draft.participants.length} internal participant{draft.participants.length === 1 ? "" : "s"}</span></div>}
-            <div className="mf-scheduler-preview-footer"><span>CRM schedule</span><span>IST · {draft.format}</span></div>
+            {step > 2 && <div className="mf-scheduler-participant-preview"><span className="mf-scheduler-eyebrow">ATTENDEES</span><div className="mf-scheduler-avatar-stack">{draft.participants.slice(0, 5).map(name => <MeetingProfileIcon className="mf-scheduler-avatar" key={name} size="sm" name={name} />)}{!draft.participants.length && <span className="mf-scheduler-muted">Add your team</span>}</div><span>{draft.participants.length} internal participant{draft.participants.length === 1 ? "" : "s"}</span></div>}
           </>}
         </div>
       </aside>
       <div className="mf-scheduler-main">
-        <div className="mf-scheduler-progress"><button type="button" className="mf-scheduler-back" onClick={() => step > 1 ? setStep(step - 1) : onClose()} aria-label={step > 1 ? "Previous step" : "Close scheduler"}>{step > 1 ? "←" : ""}</button><div className="mf-scheduler-progress-bars" aria-label={`Step ${step} of 4`}>{[1, 2, 3, 4].map(index => <span key={index} data-active={index <= step} />)}</div><span className="mf-scheduler-step-count">{step}/4</span><button type="button" className="mf-scheduler-close" onClick={onClose} aria-label="Close scheduler">×</button></div>
+        <div className="mf-scheduler-progress"><button type="button" className="mf-scheduler-back" onClick={() => step > 1 ? setStep(step - 1) : onClose()} aria-label={step > 1 ? "Previous step" : "Close scheduler"}>{step > 1 ? "←" : ""}</button><div className="mf-scheduler-progress-bars" aria-label={`Step ${step} of 4`}>{[1, 2, 3, 4].map(index => <span key={index} data-active={index <= step} className={index <= step ? "is-active" : undefined} />)}</div><span className="mf-scheduler-step-count">{step}/4</span><button type="button" className="mf-scheduler-close" onClick={onClose} aria-label="Close scheduler">×</button></div>
         <form className="mf-scheduler-form" onSubmit={submit}>
-          <div className="mf-scheduler-content" key={step}>
-            {step === 1 && <><div className="mf-scheduler-heading"><h2>Schedule a meeting</h2><p>What’s it about and which customer is it with?</p></div><div className="mf-scheduler-fields"><Input label="Meeting title" isRequired fieldClassName={fieldClass} value={draft.title} onChange={title => patch({ title })} placeholder="e.g. Franchise discovery discussion" /><div className="mf-scheduler-suggestions" aria-label="Suggested meeting titles">{titles.map(title => <button type="button" key={title} onClick={() => patch({ title })}>{title}</button>)}</div>{chosen ? <Input label="Customer / opportunity" value={`${chosen.name} · ${chosen.opportunityId}`} isReadOnly fieldClassName={fieldClass} /> : <Choice label="Customer / opportunity" required value={draft.recordId} options={records.map(item => ({ id: item.id, name: `${item.name} · ${item.opportunityId}` }))} onChange={selectRecord} />}<Choice label="Meeting type" required value={draft.category} options={["Manager meeting", "Brand meeting", "Follow-up meeting"]} onChange={category => patch({ category: category as MeetingDraft["category"] })} /></div></>}
-            {step === 2 && <><div className="mf-scheduler-heading"><h2>Who’s joining?</h2><p>Choose customer and team participants for this meeting.</p></div><div className="mf-scheduler-fields">{selected && <div className="mf-scheduler-customer-option"><Avatar size="md" initials={selected.name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt="" /><div><strong>{selected.name}</strong><span>{selected.category} · {selected.email || "Customer email not provided"}</span></div><span className="mf-scheduler-selected-mark">✓</span></div>}<div className="mf-scheduler-customer-fields"><Input label="Customer email" isRequired={draft.format === "Virtual"} type="email" fieldClassName={fieldClass} value={draft.customerEmail} onChange={customerEmail => patch({ customerEmail })} placeholder="name@company.com" /><Choice label="Responsible employee" required value={draft.assignedTo} options={assigneesFor(profile, working.records)} onChange={assignedTo => patch({ assignedTo, participants: [...new Set([...draft.participants, assignedTo])] })} /></div>{draft.category === "Manager meeting" && <Choice label="Meeting manager" required value={draft.manager} options={meetingProfiles.filter(item => item.scope === "team").map(item => item.name)} onChange={manager => patch({ manager, participants: [...new Set([...draft.participants, manager])] })} />}{draft.category === "Brand meeting" && <div className="grid gap-3 sm:grid-cols-2"><Input label="Brand representative" isRequired fieldClassName={fieldClass} value={draft.brandRepresentative} onChange={brandRepresentative => patch({ brandRepresentative })} /><Input label="Brand representative email" type="email" isRequired fieldClassName={fieldClass} value={draft.brandEmail} onChange={brandEmail => patch({ brandEmail })} /></div>}<fieldset className="mf-scheduler-participants"><legend>From your team</legend><div>{employees.map(name => { const isSelected = draft.participants.includes(name); return <button type="button" key={name} className="mf-scheduler-person outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-pressed={isSelected} onClick={() => patch({ participants: isSelected ? draft.participants.filter(item => item !== name) : [...new Set([...draft.participants, name])] })}><Avatar size="sm" initials={name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()} alt="" /><span className="mf-scheduler-person-name">{name}</span></button>; })}</div></fieldset><Input label="Meeting agenda" isRequired fieldClassName={fieldClass} value={draft.agenda} onChange={agenda => patch({ agenda })} placeholder="What should the meeting cover?" /></div></>}
+          <div className="mf-scheduler-content" data-step={step} key={step}>
+            {step === 1 && <><div className="mf-scheduler-heading"><h2>Schedule a meeting</h2><p>What’s it about and which customer is it with?</p></div><div className="mf-scheduler-fields"><Input label="Meeting title" isRequired fieldClassName={fieldClass} value={draft.title} onChange={title => patch({ title })} placeholder="e.g. Franchise discovery discussion" /><div className="mf-scheduler-suggestions" aria-label="Suggested meeting titles">{titles.map(title => <button type="button" key={title} aria-pressed={draft.title === title} onClick={() => patch({ title })}>{title}</button>)}</div><div className="mf-scheduler-field-pair">{chosen ? <Input label="Customer / opportunity" value={`${chosen.name} · ${chosen.opportunityId}`} isReadOnly fieldClassName={fieldClass} /> : <Choice label="Customer / opportunity" required value={draft.recordId} options={records.map(item => ({ id: item.id, name: `${item.name} · ${item.opportunityId}` }))} onChange={selectRecord} placeholder="Select" />}<Choice label="Meeting type" required value={draft.category} options={["Manager meeting", "Brand meeting", "Follow-up meeting"]} onChange={category => patch({ category: category as MeetingDraft["category"] })} /></div></div></>}
+            {step === 2 && <><div className="mf-scheduler-heading is-joining-heading"><h2>Who’s joining?</h2></div><div className="mf-scheduler-fields"><div className="mf-scheduler-customer-fields"><Input label="Customer email" isRequired={draft.format === "Virtual"} type="email" fieldClassName={fieldClass} value={draft.customerEmail} onChange={customerEmail => patch({ customerEmail })} placeholder="name@company.com" /><Choice label="Responsible employee" required value={draft.assignedTo} options={assigneesFor(profile, working.records).map(name => ({ id: name, name: name === "Himani Bhargava Tapadiya" ? "Himani Bhargava" : name }))} onChange={assignedTo => { setTeamSelections([]); patch({ assignedTo, participants: assignedTo ? [assignedTo] : [] }); }} /></div>{draft.category === "Manager meeting" && <Choice label="Meeting manager" required value={draft.manager} options={meetingProfiles.filter(item => item.scope === "team").map(item => item.name)} onChange={manager => { setTeamSelections(current => [...new Set([...current, manager])]); patch({ manager, participants: [...new Set([...draft.participants, manager])] }); }} />}{draft.category === "Brand meeting" && <div className="grid gap-3 sm:grid-cols-2"><Input label="Brand representative" isRequired fieldClassName={fieldClass} value={draft.brandRepresentative} onChange={brandRepresentative => patch({ brandRepresentative })} /><Input label="Brand representative email" type="email" isRequired fieldClassName={fieldClass} value={draft.brandEmail} onChange={brandEmail => patch({ brandEmail })} /></div>}<fieldset className="mf-scheduler-participants"><legend>From your team</legend><div>{employees.filter(name => name !== draft.assignedTo).map(name => { const isSelected = teamSelections.includes(name); return <button type="button" key={name} className="mf-scheduler-person outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-pressed={isSelected} onClick={() => { const nextSelections = isSelected ? teamSelections.filter(item => item !== name) : [...new Set([...teamSelections, name])]; setTeamSelections(nextSelections); patch({ participants: isSelected ? draft.participants.filter(item => item !== name) : [...new Set([...draft.participants, name])] }); }}><MeetingProfileIcon className="mf-scheduler-avatar" size="sm" name={name} /><span className="mf-scheduler-person-name">{name}</span></button>; })}</div></fieldset><Input label="Meeting agenda" isRequired fieldClassName={fieldClass} value={draft.agenda} onChange={agenda => patch({ agenda })} placeholder="What should the meeting cover?" /></div></>}
             {step === 3 && <>
-              <div className="mf-scheduler-heading"><h2>When?</h2><p>Choose a date and an available start time. Times are shown in India Standard Time.</p></div>
+              <div className="mf-scheduler-heading is-when-heading"><h2>When?</h2><p>Choose a day and a time. Busy times are greyed out.</p></div>
               <div className="mf-scheduler-when">
                 <div className="mf-scheduler-calendar">
-                  <div className="mf-scheduler-calendar-heading"><span>{day ? new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) : "Select a date"}</span><RiCalendarLine className="size-4" aria-hidden /></div>
-                  <DateCalendar aria-label="Meeting date" value={calendarValue} minValue={minimumDate} onChange={value => setMeetingDate(new CalendarDate(value.year, value.month, value.day).toString())} />
+                  <DateCalendar aria-label="Meeting date" value={calendarValue} minValue={minimumDate} firstDayOfWeek="mon" fixedWeeks weekdayStyle="narrow" bookedDates={bookedCalendarDates} onChange={value => setMeetingDate(new CalendarDate(value.year, value.month, value.day).toString())} />
                 </div>
-                <div className="mf-scheduler-time-panel">
-                  <span className="mf-scheduler-field-label">Meeting length</span><div className="mf-scheduler-duration">{[15, 30, 45, 60].map(duration => <button type="button" key={duration} aria-pressed={draft.duration === duration} onClick={() => patch({ duration })}>{duration}m</button>)}</div>
-                  <span className="mf-scheduler-field-label">Start time</span>
-                  <div className="mf-scheduler-time-grid">{times.map(value => { const conflict = hasTimeConflict(value); const past = day === today && Date.parse(fromIst(day, value)) <= Date.now(); const disabled = conflict || past; return <button type="button" key={value} disabled={disabled} aria-pressed={time === value} title={conflict ? "Conflicts with another CRM meeting" : past ? "This time has passed" : undefined} onClick={() => setMeetingTime(value)}>{new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(fromIst(day || today, value)))}</button>; })}</div>
+                <div className="mf-scheduler-length-row">
+                  <div className="mf-scheduler-length-field">
+                    <span className="mf-scheduler-field-label">Duration</span>
+                    <div className="mf-scheduler-duration">{[15, 30, 45, 60].map(duration => <button type="button" key={duration} aria-pressed={draft.duration === duration} onClick={() => setMeetingDuration(duration)}>{duration}m</button>)}</div>
+                  </div>
+                  <div className="mf-scheduler-start-time-field">
+                    <span className="mf-scheduler-field-label">Time</span>
+                    <Select aria-label="Start time" selectedKey={time} onSelectionChange={key => setMeetingTime(String(key))} className="mf-scheduler-start-time-select" triggerClassName="mf-scheduler-start-time-select-trigger">
+                      {times.map(value => {
+                        const conflict = hasTimeConflict(value);
+                        const past = day === today && Date.parse(fromIst(day, value)) <= Date.now();
+                        const label = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(fromIst(day || today, value)));
+                        return <SelectItem key={value} id={value} isDisabled={conflict || past}>{label}</SelectItem>;
+                      })}
+                    </Select>
+                  </div>
                 </div>
-              </div><p className="mf-scheduler-helper">Busy slots are based on CRM meeting records. External calendars are not connected.</p>
+              </div>
             </>}
             {step === 4 && <>
-              <div className="mf-scheduler-heading"><h2>Video and AI assistant</h2><p>Where the call happens and who takes notes.</p></div>
+              <div className="mf-scheduler-heading"><h2>Meeting setup</h2><p>Choose how the meeting will happen.</p></div>
               <div className="mf-scheduler-fields">
                 <span className="mf-scheduler-field-label">Meeting format</span>
-                <div className="mf-scheduler-format-options"><button type="button" aria-pressed={draft.format === "Virtual"} onClick={() => patch({ format: "Virtual" })}>Video meeting</button><button type="button" aria-pressed={draft.format === "In person"} onClick={() => patch({ format: "In person", platform: undefined, meetLink: "" })}>In person</button></div>
+                <div className="mf-scheduler-format-options"><button type="button" aria-pressed={draft.format === "Virtual"} onClick={() => patch({ format: "Virtual", platform: "Google Meet" })}>Video meeting</button><button type="button" aria-pressed={draft.format === "In person"} onClick={() => patch({ format: "In person", platform: undefined, meetingLink: null })}>In person</button></div>
                 {draft.format === "Virtual" ? <>
                   <span className="mf-scheduler-field-label">Video platform</span>
-                  <div className="mf-scheduler-platforms">{platforms.map(platform => <button type="button" key={platform} aria-pressed={draft.platform === platform} onClick={() => patch({ platform })}><span className="mf-scheduler-platform-icon"><MeetingPlatformLogo platform={platform} className="size-6" /></span><strong>{platform}</strong><small>{draft.platform === platform ? "Selected · connection setup required" : "Choose platform"}</small></button>)}</div>
-                  <Input label="Existing meeting link (optional)" fieldClassName={fieldClass} value={draft.meetLink} onChange={meetLink => patch({ meetLink })} placeholder="Paste an existing https:// meeting link" />
-                  <div className="mf-scheduler-setup-note"><span aria-hidden="true">i</span><p>We’ll save this meeting in the CRM. Connect a calendar and video platform to send invitations or create new links.</p></div>
-                  <fieldset className="mf-scheduler-participants"><legend>AI assistant</legend><div className="mf-scheduler-assistant-options">{assistantOptions.map(assistant => <button type="button" key={assistant.value} aria-pressed={(draft.assistant ?? "None") === assistant.value} onClick={() => patch({ assistant: assistant.value })}><span className="mf-scheduler-assistant-mark" aria-hidden="true">{assistant.mark}</span>{assistant.label}</button>)}</div></fieldset>
-                  <div className="mf-scheduler-ai-settings">
-                    <div className="mf-scheduler-ai-setting"><span className="mf-scheduler-ai-setting-copy"><strong>Summarize the call</strong><small>A short recap on the customer’s timeline</small></span><button type="button" role="switch" aria-label="Summarize the call" aria-checked={draft.summarizeCall ?? false} className="mf-scheduler-ai-switch" onClick={() => patch({ summarizeCall: !draft.summarizeCall })} /></div>
-                    <div className="mf-scheduler-ai-setting"><span className="mf-scheduler-ai-setting-copy"><strong>Capture action items</strong><small>Turn next steps into tasks with owners</small></span><button type="button" role="switch" aria-label="Capture action items" aria-checked={draft.captureActionItems ?? false} className="mf-scheduler-ai-switch" onClick={() => patch({ captureActionItems: !draft.captureActionItems })} /></div>
-                    <div className="mf-scheduler-ai-setting"><span className="mf-scheduler-ai-setting-copy"><strong>Assist live</strong><small>Answers questions with account data during the call</small></span><button type="button" role="switch" aria-label="Assist live" aria-checked={draft.assistLive ?? false} className="mf-scheduler-ai-switch" onClick={() => patch({ assistLive: !draft.assistLive })} /></div>
-                  </div>
-                </> : <div className="grid gap-3 sm:grid-cols-2"><Input label="Meeting location" isRequired fieldClassName={fieldClass} value={draft.location} onChange={location => patch({ location })} placeholder="Office, venue or customer location" /><Input label="Complete address" isRequired fieldClassName={fieldClass} value={draft.address} onChange={address => patch({ address })} placeholder="Street, city, postal code" /></div>}
+                  <div className="mf-scheduler-platforms is-single"><div className="mf-scheduler-platform-option"><Image src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" /><strong>Google Meet</strong></div></div>
+                  <Checkbox isSelected={draft.addGoogleMeetConference} onChange={addGoogleMeetConference => patch({ addGoogleMeetConference })}>Add Google Meet video conferencing</Checkbox>
+                  {draft.addGoogleMeetConference && <p className="rounded-xl border border-separator-border bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-secondary">Google Meet link will auto-generate once calendar sync is active. This preview does not create external links.</p>}
+                  <Input label="Existing meeting link (optional)" fieldClassName={fieldClass} value={draft.meetingLink ?? ""} onChange={meetingLink => patch({ meetingLink: meetingLink || null })} placeholder="Paste an existing https:// meeting link" />
+                </> : <div className="grid grid-cols-1 gap-3"><Input label="Meeting location" isRequired fieldClassName={fieldClass} value={draft.location} onChange={location => patch({ location })} placeholder="Office, venue or customer location" /><Input label="Complete address" isRequired fieldClassName={fieldClass} value={draft.address} onChange={address => patch({ address })} placeholder="Street, city, postal code" /></div>}
                 <Textarea label="Additional notes (optional)" fieldClassName={fieldClass} value={draft.remarks} onChange={remarks => patch({ remarks })} rows={2} placeholder="Add a note for the attendees" />
-                <div className="mf-scheduler-review"><span>Ready to schedule</span><strong>{draft.title || "Meeting title"}</strong><small>{selected?.name ?? "Customer"} · {previewDate} at {time} IST · {draft.duration} minutes</small></div>
               </div>
             </>}
             {error && <p role="alert" className="mf-scheduler-error">{error}</p>}
@@ -256,10 +300,30 @@ export type ActionMode = "reschedule" | "reassign" | "complete" | "cancel" | "po
 export function ActionForm({ item, kind, mode, state, profile, onClose }: { item: Meeting | FollowUp; kind: "meeting" | "follow-up"; mode: ActionMode; state: MeetingsState; profile: MeetingProfile; onClose: () => void }) {
   const [date, setDate] = useState(""); const [text, setText] = useState(""); const [employee, setEmployee] = useState(item.assignedTo); const [outcome, setOutcome] = useState("Conducted"); const [error, setError] = useState("");
   const labels = { reschedule: "Reschedule", reassign: "Reassign", complete: "Complete", cancel: "Cancel", postpone: "Postpone", outcome: "Record outcome", review: "Review minutes" };
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault(); setError("");
     try {
-      updateMeetings(current => kind === "follow-up" ? changeFollowUp(current, profile, item.id, mode === "reschedule" ? { type: mode, dueAt: date, reason: text } : mode === "reassign" ? { type: mode, assignedTo: employee, reason: text } : mode === "complete" ? { type: mode, outcome: text } : { type: "cancel", reason: text }) : changeMeeting(current, profile, item.id, mode === "reschedule" ? { type: mode, startAt: date, reason: text } : mode === "outcome" ? { type: mode, outcome: outcome as Extract<MeetingAction, { type: "outcome" }>["outcome"], remarks: text } : mode === "review" ? { type: mode, comment: text } : { type: mode === "postpone" ? "postpone" : "cancel", reason: text })); onClose();
+      let changedState: MeetingsState | undefined;
+      updateMeetings(current => {
+        changedState = kind === "follow-up"
+          ? changeFollowUp(current, profile, item.id, mode === "reschedule" ? { type: mode, dueAt: date, reason: text } : mode === "reassign" ? { type: mode, assignedTo: employee, reason: text } : mode === "complete" ? { type: mode, outcome: text } : { type: "cancel", reason: text })
+          : changeMeeting(current, profile, item.id, mode === "reschedule" ? { type: mode, startAt: date, reason: text } : mode === "outcome" ? { type: mode, outcome: outcome as Extract<MeetingAction, { type: "outcome" }>["outcome"], remarks: text } : mode === "review" ? { type: mode, comment: text } : { type: mode === "postpone" ? "postpone" : "cancel", reason: text });
+        return changedState;
+      });
+      if (kind === "meeting") {
+        if (mode === "reschedule") {
+          const updated = changedState?.meetings.find(meeting => meeting.id === item.id);
+          if (updated) {
+            try {
+              const result = await syncMeetingToCalendar(updated);
+              if (result) updateMeetings(current => ({ ...current, meetings: current.meetings.map(meeting => meeting.id === item.id ? { ...meeting, externalEventId: result.externalEventId, externalConferenceId: result.externalConferenceId, meetingLink: result.meetingLink, conferenceProvider: result.meetingLink ? "google_meet" : "none", syncState: result.syncState, lastSyncedAt: result.lastSyncedAt } : meeting) }));
+            } catch { updateMeetings(current => ({ ...current, meetings: current.meetings.map(meeting => meeting.id === item.id ? { ...meeting, syncState: "sync_failed" } : meeting) })); }
+          }
+        } else if (mode === "cancel" || mode === "postpone") {
+          try { await deleteMeetingFromCalendar(item.id); } catch { updateMeetings(current => ({ ...current, meetings: current.meetings.map(meeting => meeting.id === item.id ? { ...meeting, syncState: "sync_failed" } : meeting) })); }
+        }
+      }
+      onClose();
     } catch (failure) { setError((failure as Error).message); }
   }
   return <FormDialog title={mode === "review" ? "Review meeting minutes" : mode === "outcome" ? "Record meeting outcome" : `${labels[mode]} ${kind}`} description={item.title} error={error} submit={submit} submitLabel={mode === "cancel" ? `Cancel ${kind}` : labels[mode]} cancelLabel={mode === "cancel" ? `Keep ${kind}` : "Back"} onClose={onClose}>
