@@ -415,8 +415,20 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const dashboardCollections = finance.payments.filter(payment => payment.status === "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
   const sampleMeetings = initialActivities.filter(item => item.kind === "meeting" && isDateInRange(item.createdAt, range, from, to) && (employee === "All employees" || item.createdBy === employee) && (team === "All teams" || employeeTeamMap.get(item.createdBy) === team));
   const recordedMeetingCount = Math.max(meetings.length, sampleMeetings.length);
-  const completedMeetingCount = Math.max(meetings.filter(item => /complete|conduct/i.test(item.status)).length, sampleMeetings.filter(item => /complete|conduct/i.test(item.status)).length);
+  const completedMeetingCount = Math.min(recordedMeetingCount, Math.max(meetings.filter(item => /complete|conduct/i.test(item.status)).length, sampleMeetings.filter(item => /complete|conduct/i.test(item.status)).length));
+  const awaitingMeetingCount = Math.max(0, recordedMeetingCount - completedMeetingCount);
+  const completedMeetingRatio = recordedMeetingCount ? completedMeetingCount / recordedMeetingCount : 0;
   const sourceRollup = Array.from(new Set(dashboardEnquiries.map(item => item.originalSource))).map(name => ({ name, count: dashboardEnquiries.filter(item => item.originalSource === name).length })).sort((a, b) => b.count - a.count);
+  const bookedDealValue = dashboardWon.reduce((sum, item) => sum + item.value, 0);
+  const outstandingBalance = dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0);
+  const pendingVerification = finance.payments.filter(payment => payment.status !== "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
+  const financialMetrics = [
+    { label: "Booked deal value", value: bookedDealValue },
+    { label: "Verified collections", value: dashboardCollections },
+    { label: "Outstanding balance", value: outstandingBalance },
+    { label: "Pending verification", value: pendingVerification },
+  ];
+  const financialScale = Math.max(1, ...financialMetrics.map(item => item.value));
   const overviewMetrics = [
     { label: "Leads generated", value: String(dashboardEnquiries.length), note: `${dashboardEnquiries.filter(item => item.owner).length} assigned · ${dashboardEnquiries.filter(item => !item.owner).length} unassigned`, icon: RiUserLine },
     { label: "Active opportunities", value: String(dashboardActive.length), note: `${dashboardOpportunities.filter(item => item.stageId === "new").length} new · ${dashboardOpportunities.filter(item => item.stageId === "hot").length} hot opportunities`, icon: RiBriefcaseLine },
@@ -675,8 +687,36 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{overviewMetrics.map(({ label, value, icon: Icon }) => <article className="mis-kpi-card" key={label}><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>)}</div>
     <div className="mis-overview-grid"><section className="mis-dashboard-card mis-trend-card"><header><div><h3>Lead &amp; opportunity generation</h3><p>New enquiries and opportunities over the selected period</p></div><span>{range === "Last month" ? "Last month" : range}</span></header><DashboardTrend enquiries={dashboardEnquiries} opportunities={dashboardOpportunities} /></section>
       <section className="mis-dashboard-card mis-source-card"><header><div><h3>Lead sources</h3><p>Where your enquiries come from</p></div><a href="/library/modules/reports?view=Marketing%20%26%20campaigns">View report <RiArrowRightSLine aria-hidden="true" /></a></header>{sourceRollup.length ? <SourceDonut sources={sourceRollup.slice(0, 5)} total={dashboardEnquiries.length} /> : <p className="mis-empty-note">No source records match these filters.</p>}<p className="mis-source-note"><strong>{dashboardEnquiries.length} enquiries</strong> in this period. Counts use the original CRM source field.</p></section></div>
-    {!employeeRole ? <div className="mis-bottom-grid"><section className="mis-dashboard-card"><header><div><h3>Meetings &amp; conversations</h3><p>Recorded activity across your authorized scope</p></div><a href="/library/modules/reports?view=Meetings">View report <RiArrowRightSLine aria-hidden="true" /></a></header><div className="mis-summary-list"><div><span>Recorded meetings</span><strong>{recordedMeetingCount}</strong></div><div><span>Completed meetings</span><strong>{completedMeetingCount}</strong></div><div><span>Connected calls</span><strong>Not connected</strong></div><div><span>Total talk time</span><strong>Unavailable</strong></div></div><p className="mis-card-note">Calling metrics require a connected provider; no activity is estimated.</p></section>
-      <section className="mis-dashboard-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header><div className="mis-summary-list"><div><span>Booked deal value</span><strong>{formatDashboardMoney(dashboardWon.reduce((sum, item) => sum + item.value, 0))}</strong></div><div><span>Cohort collections to date</span><strong>{formatDashboardMoney(dashboardCollections)}</strong></div><div><span>Outstanding balance</span><strong>{formatDashboardMoney(dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0))}</strong></div><div><span>Pending verification</span><strong>{formatDashboardMoney(finance.payments.filter(payment => payment.status !== "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</strong></div></div></section></div> : null}
+    {!employeeRole ? <div className="mis-bottom-grid">
+      <section className="mis-dashboard-card mis-insight-card mis-meetings-card"><header><div><h3>Meetings &amp; conversations</h3><p>Recorded activity across your authorized scope</p></div><a href="/library/modules/reports?view=Meetings">View report <RiArrowRightSLine aria-hidden="true" /></a></header>
+        <div className="mis-meeting-visual">
+          <div className="mis-meeting-ring-wrap">
+            <svg className="mis-meeting-ring" viewBox="0 0 112 112" role="img" aria-label={`${completedMeetingCount} of ${recordedMeetingCount} recorded meetings completed`}>
+              <circle className="mis-meeting-ring-track" cx="56" cy="56" r="43" />
+              <circle className="mis-meeting-ring-progress" cx="56" cy="56" r="43" strokeDasharray={2 * Math.PI * 43} strokeDashoffset={2 * Math.PI * 43 * (1 - completedMeetingRatio)} />
+              <text className="mis-meeting-ring-value" x="56" y="53" textAnchor="middle">{Math.round(completedMeetingRatio * 100)}%</text>
+              <text className="mis-meeting-ring-label" x="56" y="69" textAnchor="middle">completed</text>
+            </svg>
+            <span className="mis-meeting-total"><strong>{recordedMeetingCount}</strong><span>recorded</span></span>
+          </div>
+          <div className="mis-meeting-details">
+            <div className="mis-meeting-stat"><span><i className="is-complete" />Completed</span><strong>{completedMeetingCount}</strong></div>
+            <div className="mis-meeting-stat"><span><i className="is-awaiting" />Awaiting outcome</span><strong>{awaitingMeetingCount}</strong></div>
+            <div className="mis-meeting-connection"><span className="mis-connection-pulse" /><div><strong>Calling provider</strong><span>Not connected · talk time unavailable</span></div></div>
+          </div>
+        </div>
+        <p className="mis-card-note">Meeting counts reflect available records. No call activity is estimated.</p>
+      </section>
+      <section className="mis-dashboard-card mis-insight-card mis-financial-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header>
+        <div className="mis-finance-chart" role="img" aria-label={`Financial position comparison. Largest value ${formatDashboardMoney(financialScale)}.`}>
+          {financialMetrics.map((metric, index) => <div className="mis-finance-chart-row" key={metric.label}>
+            <div><span>{metric.label}</span><strong>{formatDashboardMoney(metric.value)}</strong></div>
+            <span className="mis-finance-track"><i className={`mis-finance-bar mis-finance-bar-${index + 1}`} style={{ width: `${metric.value > 0 ? Math.max(3, metric.value / financialScale * 100) : 0}%`, animationDelay: `${index * 90}ms` }} /></span>
+          </div>)}
+        </div>
+        <p className="mis-card-note">Bars compare amounts against the largest figure. Pending verification is part of outstanding balance.</p>
+      </section>
+    </div> : null}
     <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}<footer><span>Showing {Math.min(dashboardOpportunities.length, 250)} of {dashboardOpportunities.length} opportunity records</span><span>Sample CRM records · read-only</span></footer></section>
   </>;
   const accessManagement = <div className="mis-access-management">
