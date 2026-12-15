@@ -331,8 +331,10 @@
 
 /* MIS dashboard */
 .mis-workspace .fin-content-limit { max-width: 1760px; }
-.mis-employee-overview .review-information { display: flex; min-height: 0; overflow-y: auto; }
-.mis-employee-overview .fin-content-limit { display: flex; min-height: 100%; flex: 1; flex-direction: column; }
+.mis-workspace .review-information { position: relative; display: flex; min-height: 0; overflow: hidden; }
+.mis-workspace .fin-content-limit { height: 100%; min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; scroll-behavior: smooth; }
+.mis-employee-overview .review-information { display: flex; }
+.mis-employee-overview .fin-content-limit { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .mis-employee-overview .fin-page-heading, .mis-employee-overview #mis-overview-metrics, .mis-employee-overview .mis-overview-grid { flex: none; }
 .mis-employee-overview .mis-performance-card { display: flex; min-height: 240px; flex: 1 1 auto; flex-direction: column; margin-bottom: 0; }
 .mis-employee-overview .mis-performance-card > .fin-table-empty-scroll { min-height: 0; flex: 1 1 auto; }
@@ -549,27 +551,36 @@
 .mis-source-donut-segment-4 { stroke: var(--color-purple-200); animation-delay: 280ms; }
 .mis-source-donut-total { fill: var(--color-text-primary); font-size: 21px; font-weight: 650; }
 .mis-source-donut-label { fill: var(--color-text-tertiary); font-size: 8px; }
-.mis-source-list { display: grid; min-width: 0; align-content: center; gap: 15px; }
-.mis-source-row { display: grid; grid-template-columns: 8px minmax(64px, .8fr) minmax(48px, 1.1fr) 28px; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 11px; animation: mis-source-row-in 420ms ease-out both; }
-.mis-source-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-purple-700); }
-.mis-source-dot-1 { background: var(--color-purple-500); }
-.mis-source-dot-2 { background: var(--color-purple-400); }
-.mis-source-dot-3 { background: var(--color-purple-300); }
-.mis-source-dot-4 { background: var(--color-purple-200); }
-.mis-source-row > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mis-source-row > div { height: 8px; overflow: hidden; border-radius: 99px; background: var(--color-background-tertiary-default); }
-.mis-source-row > div > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--color-purple-400), var(--color-purple-700)); transform-origin: left; animation: mis-source-bar-in 650ms cubic-bezier(.22,.61,.36,1) both; }
-.mis-source-row > strong { color: var(--color-text-primary); font-size: 12px; text-align: end; }
+.mis-source-columns { display: flex; min-width: 0; min-height: 150px; align-items: stretch; justify-content: space-around; gap: 8px; }
+.mis-source-column { display: grid; min-width: 0; flex: 1; grid-template-rows: 18px minmax(88px, 1fr) 30px; justify-items: center; gap: 5px; animation: mis-source-row-in 420ms ease-out both; }
+.mis-source-column > strong { color: var(--color-text-primary); font-size: 11px; font-weight: 600; }
+.mis-source-column-track { display: flex; width: min(100%, 28px); height: 100%; align-items: end; overflow: hidden; border-radius: 7px 7px 4px 4px; background: var(--color-background-secondary-default); }
+.mis-source-column-bar { display: block; width: 100%; min-height: 4px; transform: scaleY(0); transform-origin: bottom; border-radius: 7px 7px 4px 4px; background: var(--color-chart-5-active); animation: mis-source-bar-in 650ms cubic-bezier(.22,.61,.36,1) both; }
+.mis-source-column-bar-1 { background: var(--color-chart-5); }
+.mis-source-column-bar-2 { opacity: .9; }
+.mis-source-column-bar-3 { opacity: .78; }
+.mis-source-column-bar-4 { opacity: .64; }
+.mis-source-column .mis-source-brand-logo { width: 26px; height: 26px; border-radius: 8px; }
+.mis-source-column .mis-source-brand-logo > svg { width: 18px; height: 18px; }
+.mis-source-column .mis-source-brand-logo img { width: 26px; height: 26px; }
+.mis-source-column .mis-source-brand-logo .source-website-mark { width: 19px; height: 19px; }
 .mis-source-note { margin: 0 20px 18px; padding: 12px 14px; border-radius: 10px; background: var(--color-background-secondary-default); color: var(--color-text-secondary); font-size: 11px; line-height: 1.6; }
 .mis-source-note strong { color: var(--color-text-primary); }
-.mis-empty-note { color: var(--color-text-tertiary); font-size: 12px; text-align: center; }
+.mis-source-empty { display: grid; flex: 1; align-content: center; justify-items: center; gap: 7px; padding: 20px; color: var(--color-text-secondary); text-align: center; }
+.mis-source-empty > span { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 12px; background: var(--color-background-secondary-default); color: var(--color-foreground-icon-secondary); }
+.mis-source-empty > span svg { width: 18px; height: 18px; }
+.mis-source-empty > strong { color: var(--color-text-primary); font-size: 12px; font-weight: 600; }
+.mis-source-empty > p { max-width: 240px; margin: 0; color: var(--color-text-tertiary); font-size: 10px; line-height: 1.45; }
 @keyframes mis-chart-line-in { to { stroke-dashoffset: 0; } }
 @keyframes mis-chart-area-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mis-source-ring-in { from { opacity: .25; transform: rotate(-90deg) scale(.88); } to { opacity: 1; transform: rotate(-90deg) scale(1); } }
 @keyframes mis-source-row-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes mis-source-bar-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .mis-dashboard-card, .mis-chart-line, .mis-chart-area, .mis-chart-tooltip, .mis-source-donut-segment, .mis-source-row, .mis-source-row > div > i { animation: none; transition: none; } .mis-chart-line { stroke-dashoffset: 0; } .mis-chart-area { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mis-workspace .fin-content-limit { scroll-behavior: auto; } .mis-dashboard-card, .mis-chart-line, .mis-chart-area, .mis-chart-tooltip, .mis-source-donut-segment, .mis-source-column, .mis-source-column-bar { animation: none; transition: none; } .mis-chart-line { stroke-dashoffset: 0; } .mis-chart-area { opacity: 1; } .mis-source-column-bar { transform: scaleY(1); } }
 .mis-performance-card { margin-bottom: 16px; }
+.mis-performance-card > .fin-table-empty-scroll { min-height: 180px; }
+.mis-performance-card .fin-empty-state { gap: 8px; padding: 18px; }
+.mis-performance-card .fin-empty-state > span:last-child { color: var(--color-text-secondary); font-size: 12px; font-weight: 550; }
 .mis-performance-card > header { min-height: 64px; align-items: center; border-bottom: 1px solid var(--color-separator-border); }
 .mis-performance-title { display: inline-flex; align-items: center; gap: 10px; }
 .mis-performance-title > span { display: grid; min-width: 24px; height: 22px; place-items: center; padding-inline: 5px; border-radius: 6px; background: var(--color-background-secondary-default); color: var(--color-text-tertiary); font-size: 11px; font-weight: 600; }
@@ -582,7 +593,7 @@
 .mis-performance-card .fin-table td strong { color: var(--color-text-primary); }
 .mis-performance-card > footer { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; border-top: 1px solid var(--color-separator-border); color: var(--color-text-tertiary); font-size: 11px; }
 .mis-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, .8fr); gap: 16px; margin-bottom: 20px; }
-.mis-insight-card { position: relative; background: radial-gradient(ellipse at 15% 100%, color-mix(in srgb, var(--color-status-purple-background) 54%, transparent), transparent 42%), var(--color-background-primary-default); }
+.mis-insight-card { position: relative; background: var(--color-background-primary-default); }
 .mis-meeting-visual { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: 20px; padding: 0 20px; }
 .mis-meeting-ring-wrap { display: grid; justify-items: center; gap: 4px; }
 .mis-meeting-ring { display: block; width: 112px; height: 112px; overflow: visible; }
@@ -594,7 +605,7 @@
 .mis-meeting-total { display: inline-flex; align-items: baseline; gap: 5px; color: var(--color-text-tertiary); font-size: 11px; }
 .mis-meeting-total strong { color: var(--color-text-primary); font-size: 14px; font-weight: 650; }
 .mis-meeting-details { display: grid; gap: 10px; }
-.mis-meeting-stat { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--color-status-purple-background) 58%, var(--color-border-button-default)); border-radius: 10px; background: color-mix(in srgb, var(--color-background-primary-default) 86%, var(--color-status-purple-background)); color: var(--color-text-secondary); font-size: 11px; }
+.mis-meeting-stat { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid var(--color-separator-border); border-radius: 10px; background: var(--color-background-secondary-default); color: var(--color-text-secondary); font-size: 11px; }
 .mis-meeting-stat > span { display: inline-flex; align-items: center; gap: 8px; }
 .mis-meeting-stat > span > i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--color-status-purple-text); }
 .mis-meeting-stat > span > i.is-awaiting { background: var(--color-status-purple-background); }
@@ -614,12 +625,11 @@
 .mis-finance-bar-2 { opacity: .82; }
 .mis-finance-bar-3 { opacity: .66; }
 .mis-finance-bar-4 { opacity: .48; }
-.mis-card-note { margin: 12px 20px 16px; color: var(--color-text-tertiary); font-size: 10px; line-height: 1.45; }
 @keyframes mis-finance-bar-in { to { transform: scaleX(1); } }
 @keyframes mis-connection-pulse { 0% { transform: scale(.65); opacity: .55; } 75%, 100% { transform: scale(1.65); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mis-meeting-ring-progress, .mis-finance-bar, .mis-connection-pulse::after { animation: none; transition: none; } .mis-finance-bar { transform: scaleX(1); } }
 @media (max-width: 1100px) { .mis-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mis-overview-grid, .mis-bottom-grid { grid-template-columns: minmax(0, 1fr); } .mis-employee-overview .mis-performance-card { min-height: 320px; flex: none; } }
-@media (max-width: 700px) { .mis-shell-controls { gap: 8px; } .mis-sample-tag { display: none; } .mis-readonly-tag { display: none; } .mis-shell-controls .fin-role-select { width: 145px; } .mis-heading-actions { width: 100%; justify-content: flex-start; } .mis-filter-body { padding-inline: 16px !important; } .mis-filter-header { padding-inline: 16px !important; } .mis-filter-footer { padding-inline: 16px !important; } .mis-kpi-grid { gap: 9px; } .mis-kpi-card { min-height: 118px; padding: 14px; } .mis-kpi-card > strong { font-size: 22px; } .mis-dashboard-card > header { padding: 14px; } .mis-trend-chart { padding-inline: 10px; } .mis-trend-legend { flex-wrap: wrap; gap: 8px 14px; padding-block: 10px; } .mis-trend-legend > strong { width: 100%; margin: 0; } .mis-source-visual { grid-template-columns: 1fr; justify-items: center; gap: 12px; padding-inline: 14px; } .mis-source-list { width: 100%; padding-inline: 0; } .mis-source-row { grid-template-columns: 8px minmax(72px, .8fr) minmax(56px, 1.2fr) 28px; } .mis-meeting-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding-inline: 14px; } .mis-meeting-ring { width: 96px; height: 96px; } .mis-meeting-ring-progress { transform-box: view-box; transform-origin: 56px 56px; } .mis-meeting-stat { padding: 8px; } .mis-finance-chart { gap: 11px; padding-inline: 14px; } .mis-card-note { margin-inline: 14px; } .mis-performance-card > header { align-items: flex-start; flex-direction: column; } .mis-performance-tabs { width: 100%; justify-content: space-between; } .mis-performance-tabs button { flex: 1; padding-inline: 6px; } .mis-performance-card > footer { align-items: flex-start; flex-direction: column; padding-inline: 14px; } }
+@media (max-width: 700px) { .mis-shell-controls { gap: 8px; } .mis-sample-tag { display: none; } .mis-readonly-tag { display: none; } .mis-shell-controls .fin-role-select { width: 145px; } .mis-heading-actions { width: 100%; justify-content: flex-start; } .mis-filter-body { padding-inline: 16px !important; } .mis-filter-header { padding-inline: 16px !important; } .mis-filter-footer { padding-inline: 16px !important; } .mis-kpi-grid { gap: 9px; } .mis-kpi-card { min-height: 118px; padding: 14px; } .mis-kpi-card > strong { font-size: 22px; } .mis-dashboard-card > header { padding: 14px; } .mis-trend-chart { padding-inline: 10px; } .mis-trend-legend { flex-wrap: wrap; gap: 8px 14px; padding-block: 10px; } .mis-trend-legend > strong { width: 100%; margin: 0; } .mis-source-visual { grid-template-columns: 1fr; justify-items: center; gap: 12px; padding-inline: 14px; } .mis-source-columns { width: 100%; min-height: 132px; } .mis-source-column { grid-template-rows: 16px minmax(74px, 1fr) 30px; } .mis-source-column-track { width: min(100%, 32px); } .mis-meeting-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding-inline: 14px; } .mis-meeting-ring { width: 96px; height: 96px; } .mis-meeting-ring-progress { transform-box: view-box; transform-origin: 56px 56px; } .mis-meeting-stat { padding: 8px; } .mis-finance-chart { gap: 11px; padding-inline: 14px; } .mis-performance-card > header { align-items: flex-start; flex-direction: column; } .mis-performance-tabs { width: 100%; justify-content: space-between; } .mis-performance-tabs button { flex: 1; padding-inline: 6px; } .mis-performance-card > footer { align-items: flex-start; flex-direction: column; padding-inline: 14px; } }
 .fin-file-field input { width: 100%; padding: 8px; border: 1px solid var(--color-border-button-default); border-radius: 10px; background: var(--color-background-primary-default); color: var(--color-text-primary); }
 .fin-invoice-clickable-row { cursor: pointer; }
 .fin-invoice-clickable-row:hover { background: var(--color-background-secondary-default); }

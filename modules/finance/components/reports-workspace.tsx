@@ -250,6 +250,7 @@ function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initia
 function SourceDonut({ sources, total }: { sources: { name: string; count: number }[]; total: number }) {
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
+  const maxSourceCount = Math.max(1, ...sources.map(source => source.count));
   let offset = 0;
   return <div className="mis-source-visual">
     <svg className="mis-source-donut" viewBox="0 0 112 112" role="img" aria-label={`${total} leads across ${sources.length} lead sources`}>
@@ -263,11 +264,10 @@ function SourceDonut({ sources, total }: { sources: { name: string; count: numbe
       <text className="mis-source-donut-total" x="56" y="53" textAnchor="middle">{total}</text>
       <text className="mis-source-donut-label" x="56" y="69" textAnchor="middle">total leads</text>
     </svg>
-    <div className="mis-source-list">{sources.map((source, index) => <div className="mis-source-row" key={source.name} style={{ animationDelay: `${index * 75}ms` }}>
-      <span className={`mis-source-dot mis-source-dot-${index % 5}`} aria-hidden="true" />
-      <span>{source.name}</span>
-      <div><i style={{ width: `${Math.max(4, source.count / Math.max(1, ...sources.map(item => item.count)) * 100)}%` }} /></div>
+    <div className="mis-source-columns" role="list" aria-label="Lead counts by source">{sources.map((source, index) => <div className="mis-source-column" key={source.name} role="listitem" aria-label={`${source.name}: ${source.count} leads`} style={{ animationDelay: `${index * 75}ms` }}>
       <strong>{source.count}</strong>
+      <span className="mis-source-column-track"><i className={`mis-source-column-bar mis-source-column-bar-${index % 5}`} style={{ height: `${Math.max(4, source.count / maxSourceCount * 100)}%`, animationDelay: `${index * 75}ms` }} /></span>
+      <span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={source.name} /></span>
     </div>)}</div>
   </div>;
 }
@@ -305,6 +305,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const [exportReports, setExportReports] = useState<string[]>([]);
   const accessReportFade = useScrollFade();
   const reportTableFade = useScrollFade();
+  const overviewFade = useScrollFade();
   useEffect(() => {
     const syncProfile = () => {
       const profile = readActiveCrmRole();
@@ -686,7 +687,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
 
     <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{overviewMetrics.map(({ label, value, icon: Icon }) => <article className="mis-kpi-card" key={label}><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>)}</div>
     <div className="mis-overview-grid"><section className="mis-dashboard-card mis-trend-card"><header><div><h3>Lead &amp; opportunity generation</h3><p>New enquiries and opportunities over the selected period</p></div><span>{range === "Last month" ? "Last month" : range}</span></header><DashboardTrend enquiries={dashboardEnquiries} opportunities={dashboardOpportunities} /></section>
-      <section className="mis-dashboard-card mis-source-card"><header><div><h3>Lead sources</h3><p>Where your enquiries come from</p></div><a href="/library/modules/reports?view=Marketing%20%26%20campaigns">View report <RiArrowRightSLine aria-hidden="true" /></a></header>{sourceRollup.length ? <SourceDonut sources={sourceRollup.slice(0, 5)} total={dashboardEnquiries.length} /> : <p className="mis-empty-note">No source records match these filters.</p>}<p className="mis-source-note"><strong>{dashboardEnquiries.length} enquiries</strong> in this period. Counts use the original CRM source field.</p></section></div>
+      <section className="mis-dashboard-card mis-source-card"><header><div><h3>Lead sources</h3><p>Where your enquiries come from</p></div><a href="/library/modules/reports?view=Marketing%20%26%20campaigns">View report <RiArrowRightSLine aria-hidden="true" /></a></header>{sourceRollup.length ? <SourceDonut sources={sourceRollup.slice(0, 5)} total={dashboardEnquiries.length} /> : <div className="mis-source-empty" role="status"><span><RiSearchLine aria-hidden="true" /></span><strong>No lead sources yet</strong><p>Source activity will appear here when matching enquiries are available.</p></div>}<p className="mis-source-note"><strong>{dashboardEnquiries.length} enquiries</strong> in this period. Counts use the original CRM source field.</p></section></div>
     {!employeeRole ? <div className="mis-bottom-grid">
       <section className="mis-dashboard-card mis-insight-card mis-meetings-card"><header><div><h3>Meetings &amp; conversations</h3><p>Recorded activity across your authorized scope</p></div><a href="/library/modules/reports?view=Meetings">View report <RiArrowRightSLine aria-hidden="true" /></a></header>
         <div className="mis-meeting-visual">
@@ -705,7 +706,6 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
             <div className="mis-meeting-connection"><span className="mis-connection-pulse" /><div><strong>Calling provider</strong><span>Not connected · talk time unavailable</span></div></div>
           </div>
         </div>
-        <p className="mis-card-note">Meeting counts reflect available records. No call activity is estimated.</p>
       </section>
       <section className="mis-dashboard-card mis-insight-card mis-financial-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header>
         <div className="mis-finance-chart" role="img" aria-label={`Financial position comparison. Largest value ${formatDashboardMoney(financialScale)}.`}>
@@ -714,7 +714,6 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
             <span className="mis-finance-track"><i className={`mis-finance-bar mis-finance-bar-${index + 1}`} style={{ width: `${metric.value > 0 ? Math.max(3, metric.value / financialScale * 100) : 0}%`, animationDelay: `${index * 90}ms` }} /></span>
           </div>)}
         </div>
-        <p className="mis-card-note">Bars compare amounts against the largest figure. Pending verification is part of outstanding balance.</p>
       </section>
     </div> : null}
     <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}<footer><span>Showing {Math.min(dashboardOpportunities.length, 250)} of {dashboardOpportunities.length} opportunity records</span><span>Sample CRM records · read-only</span></footer></section>
@@ -756,7 +755,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       </div>
     </section>
   </div>;
-  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
+  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} onContentScroll={current === "Overview" ? overviewFade.onScroll : undefined} contentOverlay={current === "Overview" ? <ScrollFade progress={overviewFade.progress} /> : undefined} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
     {allowedViews.length === 0 ? <section className="fin-panel p-6"><h2 className="text-headline-medium text-text-primary">No reports assigned</h2><p className="mt-2 text-body-regular text-text-secondary">Ask a CEO or Super Admin to grant report access for your designation or account.</p></section> : current === "Overview" ? overview : current === "Access management" && isAccessManager ? accessManagement : <>
     <PageHeading title={current} description={`${current} · filtered report records.`} actions={<>{reportViewTabs}{selectedSourcePill}{reportHeadingControls}</>} />
