@@ -242,8 +242,9 @@ body:has(.ld-shell) {
   color: var(--color-status-yellow-text) !important;
 }
 .ld-pill-status-qualified {
-  background-color: var(--brand) !important;
-  color: var(--color-text-white) !important;
+  background-color: color-mix(in srgb, var(--brand) 12%, var(--color-background-primary-default)) !important;
+  color: var(--brand) !important;
+  font-weight: 500;
 }
 .ld-pill-status-converted {
   border: 1px solid var(--color-separator-border);
@@ -1233,6 +1234,34 @@ button.ld-source-stat { width: 100%; border: 0; font: inherit; cursor: pointer; 
   .ld-record-layout.is-filter-open .ld-advanced-filter-panel { position: absolute; z-index: 5; inset-block: 0; inset-inline-end: 0; width: min(100%, 384px); box-shadow: -8px 0 24px color-mix(in srgb, var(--color-text-primary) 10%, transparent); }
   .ld-filter-context-grid { grid-template-columns: minmax(0, 1fr); }
   .ld-filter-context-wide { grid-column: auto; }
+}
+
+.ld-right-drawer-overlay > div:has(> .ld-enquiry-edit-drawer) {
+  width: clamp(26rem, 36vw, 38rem);
+  box-sizing: border-box;
+  padding: 12px;
+}
+.ld-right-drawer-panel.ld-enquiry-edit-drawer {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: calc(var(--visual-viewport-height) - 24px) !important;
+  max-height: calc(var(--visual-viewport-height) - 24px) !important;
+  margin-block: 12px;
+  margin-inline-start: auto;
+  border: 1px solid var(--color-separator-border) !important;
+  border-radius: 24px !important;
+  background: radial-gradient(70% 42% at 100% 0%, color-mix(in srgb, var(--brand) 7%, var(--color-background-primary-default)), var(--color-background-primary-default) 58%) !important;
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--color-text-primary) 12%, transparent) !important;
+}
+
+@media (max-width: 760px) {
+  .ld-right-drawer-overlay > div:has(> .ld-enquiry-edit-drawer) { width: 100vw; padding: 8px; }
+  .ld-right-drawer-panel.ld-enquiry-edit-drawer {
+    height: calc(var(--visual-viewport-height) - 16px) !important;
+    max-height: calc(var(--visual-viewport-height) - 16px) !important;
+    margin-block: 8px;
+    border-radius: 20px !important;
+  }
 }
 
 .ld-suggest-input,

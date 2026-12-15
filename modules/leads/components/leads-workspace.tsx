@@ -329,10 +329,10 @@ function StatusPill({ status }: { status: EnquiryStatus | ActivityStatus }) {
   );
 }
 
-function EnquiryActions({ label, canDelete, onView, onEdit, onAssign, onStatus, onDelete }: { label: string; canDelete: boolean; onView?: () => void; onEdit?: () => void; onAssign?: () => void; onStatus?: () => void; onDelete?: () => void }) {
+function EnquiryActions({ label, canDelete, onEdit, onAssign, onStatus, onDelete }: { label: string; canDelete: boolean; onEdit?: () => void; onAssign?: () => void; onStatus?: () => void; onDelete?: () => void }) {
   const [open, setOpen] = useState(false);
   const pick = (action?: () => void) => () => { setOpen(false); action?.(); };
-  const hasAction = Boolean(onView || onEdit || onAssign || onStatus || (canDelete && onDelete));
+  const hasAction = Boolean(onEdit || onAssign || onStatus || (canDelete && onDelete));
   return (
     <span className="inline-flex items-center" onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
       {hasAction && <Dropdown isOpen={open} onOpenChange={setOpen}>
@@ -340,7 +340,6 @@ function EnquiryActions({ label, canDelete, onView, onEdit, onAssign, onStatus, 
           <RiMoreLine />
         </DropdownTrigger>
         <DropdownPopover aria-label={`Actions for ${label}`} placement="bottom end" className="w-[210px] overflow-visible">
-          {onView && <DropdownItem onSelect={pick(onView)}>View</DropdownItem>}
           {onEdit && <DropdownItem onSelect={pick(onEdit)}>Edit</DropdownItem>}
           {onAssign && <DropdownItem onSelect={pick(onAssign)}>Assign</DropdownItem>}
           {onStatus && <DropdownItem onSelect={pick(onStatus)}>Update status</DropdownItem>}
@@ -1017,7 +1016,6 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId, leadUid }: { vie
                               <EnquiryActions
                                 label={enquiry.name}
                                 canDelete={role.canDelete}
-                                onView={() => openLead(enquiry)}
                                 onEdit={() => setEditing(enquiry)}
                                 onAssign={() => { setAssignOwner(enquiry.owner); setAssignIds([enquiry.id]); }}
                                 onStatus={() => { setStatusChoice(""); setStatusIds([enquiry.id]); }}
@@ -1260,7 +1258,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId, leadUid }: { vie
         )}
 
         {editing && (
-          <Modal className="ld-dialog" isOpen onOpenChange={next => { if (!next) setEditing(null); }} size="md">
+          <Modal className="ld-dialog ld-right-drawer-panel ld-enquiry-edit-drawer" overlayClassName="ld-right-drawer-overlay" isOpen onOpenChange={next => { if (!next) setEditing(null); }} size="md">
             <ModalHeader title="Edit enquiry" description={`${editing.category} · ${editing.id}`} />
             <ModalBody>
               <form id="edit-form" className="grid grid-cols-2 gap-3" onSubmit={event => {
