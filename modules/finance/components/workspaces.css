@@ -502,12 +502,16 @@
 .mis-export-footer > div { display: flex; gap: 8px; }
 .mis-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .mis-kpi-grid[hidden], .mis-workspace #mis-overview-metrics[hidden] { display: none; }
-.mis-kpi-card { display: flex; min-width: 0; min-height: 132px; flex-direction: column; gap: 11px; padding: 18px 20px; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); }
-.mis-kpi-label { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-text-secondary); font-size: 13px; font-weight: 550; }
+.mis-kpi-card { position: relative; isolation: isolate; display: flex; min-width: 0; min-height: 132px; flex-direction: column; gap: 11px; overflow: hidden; padding: 18px 20px; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+.mis-kpi-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--color-purple-300) 48%, var(--color-border-button-default)); box-shadow: 0 8px 24px color-mix(in srgb, var(--color-purple-500) 9%, transparent); }
+.mis-kpi-flow { position: absolute; z-index: -1; inset-inline: -2%; inset-block-end: 0; width: 104%; height: 54%; overflow: visible; pointer-events: none; }
+.mis-kpi-flow-back { fill: color-mix(in srgb, var(--color-purple-100) 56%, transparent); animation: mis-kpi-flow-drift 8s ease-in-out infinite alternate; }
+.mis-kpi-flow-front { fill: color-mix(in srgb, var(--color-purple-50) 72%, transparent); animation: mis-kpi-flow-drift 6s ease-in-out infinite alternate-reverse; }
+.mis-kpi-label { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-text-secondary); font-size: 13px; font-weight: 550; }
 .mis-kpi-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mis-kpi-label > i { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 10px; background: var(--color-accent-50); color: var(--color-accent-700); }
 .mis-kpi-label svg { width: 19px; height: 19px; }
-.mis-kpi-card > strong { overflow: hidden; color: var(--color-text-primary); font-size: clamp(22px, 2vw, 31px); font-weight: 650; letter-spacing: -.035em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.mis-kpi-card > strong { position: relative; z-index: 1; overflow: hidden; color: var(--color-text-primary); font-size: clamp(22px, 2vw, 31px); font-weight: 650; letter-spacing: -.035em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 .mis-kpi-card > small { overflow: hidden; color: var(--color-text-tertiary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .mis-overview-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .95fr); gap: 16px; margin-bottom: 16px; }
 .mis-dashboard-card { min-width: 0; overflow: hidden; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-primary) 5%, transparent); transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
@@ -585,7 +589,8 @@
 @keyframes mis-source-ring-in { from { opacity: .25; transform: rotate(-90deg) scale(.88); } to { opacity: 1; transform: rotate(-90deg) scale(1); } }
 @keyframes mis-source-row-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes mis-source-bar-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .mis-workspace .fin-content-limit { scroll-behavior: auto; } .mis-dashboard-card, .mis-chart-line, .mis-chart-area, .mis-chart-tooltip, .mis-source-donut-segment, .mis-source-column, .mis-source-column-bar { animation: none; transition: none; } .mis-chart-line { stroke-dashoffset: 0; } .mis-chart-area { opacity: 1; } .mis-source-column-bar { transform: scaleY(1); } }
+@keyframes mis-kpi-flow-drift { from { transform: translateX(-2%); } to { transform: translateX(2%); } }
+@media (prefers-reduced-motion: reduce) { .mis-workspace .fin-content-limit { scroll-behavior: auto; } .mis-dashboard-card, .mis-kpi-card, .mis-chart-line, .mis-chart-area, .mis-chart-tooltip, .mis-source-donut-segment, .mis-source-column, .mis-source-column-bar, .mis-kpi-flow-back, .mis-kpi-flow-front { animation: none; transition: none; } .mis-chart-line { stroke-dashoffset: 0; } .mis-chart-area { opacity: 1; } .mis-source-column-bar { transform: scaleY(1); } }
 .mis-performance-card { margin-bottom: 16px; }
 .mis-performance-card > .fin-table-empty-scroll { min-height: 180px; }
 .mis-performance-card .fin-empty-state { gap: 8px; padding: 18px; }
