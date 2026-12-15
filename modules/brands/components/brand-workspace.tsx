@@ -981,7 +981,8 @@ function MeetingForm({ meeting, opportunities: rows, brandName, onClose, onSave 
 function Pager({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (page: number) => void }) {
   const start = total ? (page - 1) * pageSize + 1 : 0;
   const end = Math.min(page * pageSize, total);
-  const labels = Array.from({ length: pages }, (_, index) => index + 1);
+  const firstPage = Math.max(1, Math.min(page - 1, pages - 2));
+  const labels = Array.from({ length: Math.min(pages, 3) }, (_, index) => firstPage + index);
   return (
     <div className="bp-pager">
       <span>Showing {start}–{end} of {total}</span>

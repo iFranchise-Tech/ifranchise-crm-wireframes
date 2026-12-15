@@ -174,9 +174,9 @@ button.bp-stat:hover { background: #fafafa; }
 .bp-table.is-open tbody tr { cursor: pointer; }
 .bp-table.is-open tbody tr:hover { background: #fafafa; }
 .bp-table .is-ref { font-weight: 650; }
-.bp-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #6e6e73; font-size: 13px; }
+.bp-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #6e6e73; font-size: 12px; }
 .bp-pages { display: flex; gap: 4px; }
-.bp-pages button, .bp-pager > button { min-width: 32px; height: 32px; border: 1px solid #e6e6eb; border-radius: 8px; background: #fff; color: #1d1d1f; font: inherit; font-size: 13px; cursor: pointer; }
+.bp-pages button, .bp-pager > button { min-width: 30px; height: 30px; border: 1px solid #e6e6eb; border-radius: 8px; background: #fff; color: #1d1d1f; font: inherit; font-size: 12px; cursor: pointer; }
 .bp-pages button[aria-current="page"] { border-color: #d9d0ff; background: #efeaff; color: #4c1d95; font-weight: 650; }
 .bp-pages button:disabled, .bp-pager > button:disabled { opacity: 0.4; cursor: default; }
 
