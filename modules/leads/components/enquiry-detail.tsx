@@ -877,7 +877,7 @@ function LeadActionModal({
           <Textarea label={kind === "assign" ? "Assignment Reason" : "Reason"} value={values.reason} onChange={value => set("reason", value)} rows={3} placeholder="Add context for the team" fieldClassName="ld-form-white-field" />
         </> : kind === "change-status" ? <>
           <div className="ld-action-info">Change the current status of this lead.</div>
-          <div className="ld-action-current"><span>Current Status</span><Chip variant="caption" color={statusColor[enquiry.status]}>{enquiry.status}</Chip></div>
+          <div className="ld-action-current"><span>Current Status</span><Chip variant="caption" color={statusColor[enquiry.status]} className={enquiry.status === "New" || enquiry.status === "In Progress" ? "ld-pill-status-active rounded-full px-2" : enquiry.status === "Qualified" ? "ld-pill-status-qualified rounded-full px-2" : "ld-pill-status-converted rounded-full px-2"}>{enquiry.status}</Chip></div>
           {fieldSelect("New Status", "status", [...enquiryStatuses])}
           <Textarea label="Reason (Optional)" value={values.reason} onChange={value => set("reason", value)} rows={3} fieldClassName="ld-form-white-field" />
         </> : kind === "change-stage" ? <>

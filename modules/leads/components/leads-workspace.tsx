@@ -319,9 +319,10 @@ function Assignee({ name }: { name: string }) {
 
 function StatusPill({ status }: { status: EnquiryStatus | ActivityStatus }) {
   const color = status in enquiryStatusColor ? enquiryStatusColor[status as EnquiryStatus] : activityStatusColor[status as ActivityStatus];
-  const Icon = status === "Qualified" || status === "Converted" || status === "Completed" ? RiCheckboxCircleLine : status === "Scheduled" ? RiCalendarLine : status === "Pending" ? RiTimeLine : null;
+  const Icon = status === "Completed" ? RiCheckboxCircleLine : status === "Scheduled" ? RiCalendarLine : status === "Pending" ? RiTimeLine : null;
+  const toneClass = status === "New" || status === "In Progress" ? "ld-pill-status-active" : status === "Qualified" ? "ld-pill-status-qualified" : status === "Converted" ? "ld-pill-status-converted" : "";
   return (
-    <Chip variant="caption" color={color} className="ld-pill gap-1 rounded-full px-2">
+    <Chip variant="caption" color={color} className={cx("ld-pill gap-1 rounded-full px-2", toneClass)}>
       {Icon && <Icon className="size-3.5" />}
       {status}
     </Chip>

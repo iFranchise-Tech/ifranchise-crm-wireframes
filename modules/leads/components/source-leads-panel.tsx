@@ -8,6 +8,7 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import { SelectItem } from "@/components/base/select/select";
+import { cx } from "@/utils/cx";
 import type { Category, SourceLead } from "../types";
 import { LeadSelect } from "./lead-fields";
 
@@ -116,7 +117,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                 <th>Contact</th>
                 <th>Investment</th>
                 <th>Owner</th>
-                <th>Status</th>
+                <th className="ld-status-heading">Status</th>
                 <th>Last Activity</th>
               </tr>
             </thead>
@@ -138,7 +139,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
                       <strong>{firstName(row.owner)}</strong>
                     </span>
                   </td>
-                  <td><Chip variant="caption" color={statusColor[row.status]} className="ld-pill rounded-full px-2">{row.status}</Chip></td>
+                  <td className="ld-status-cell"><Chip variant="caption" color={statusColor[row.status]} className={cx("ld-pill rounded-full px-2", row.status === "New" || row.status === "In Progress" ? "ld-pill-status-active" : row.status === "Qualified" ? "ld-pill-status-qualified" : "ld-pill-status-converted")}>{row.status}</Chip></td>
                   <td className="ld-source-when"><strong>{row.when}</strong><em>{row.note}</em></td>
                 </tr>
               ))}

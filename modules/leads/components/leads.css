@@ -199,7 +199,7 @@ body:has(.ld-shell) {
 
 .ld-board .bui-table th.ld-status-heading,
 .ld-dialog .bui-table th.ld-status-heading {
-  text-align: center;
+  text-align: center !important;
 }
 
 .ld-board .bui-table td.ld-status-cell {
@@ -226,6 +226,19 @@ body:has(.ld-shell) {
   align-items: center;
   justify-content: center;
   white-space: nowrap;
+}
+
+.ld-pill-status-active {
+  background-color: var(--color-status-lead-active-background) !important;
+  color: var(--color-text-white) !important;
+}
+.ld-pill-status-qualified {
+  background-color: var(--color-background-primary-default) !important;
+  color: var(--color-accent-700) !important;
+}
+.ld-pill-status-converted {
+  background-color: var(--color-background-secondary-default) !important;
+  color: var(--color-text-secondary) !important;
 }
 
 .ld-date-trigger {
@@ -982,6 +995,8 @@ button.ld-inline { display: flex; align-items: center; text-align: start; }
   text-align: start;
 }
 .ld-source-table td { padding: 10px 12px; border-bottom: 1px solid #f0f1f4; color: var(--color-text-primary); font-size: var(--text-caption-1-regular); line-height: var(--text-caption-1-regular--line-height); vertical-align: middle; }
+.ld-source-table th.ld-status-heading,
+.ld-source-table td.ld-status-cell { text-align: center; }
 .ld-source-table input { accent-color: var(--brand); }
 .ld-source-person { display: flex; align-items: center; gap: 8px; }
 .ld-source-person strong { display: block; font-size: var(--text-caption-1-medium); font-weight: 500; line-height: var(--text-caption-1-medium--line-height); }
