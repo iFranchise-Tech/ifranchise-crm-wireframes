@@ -350,9 +350,9 @@
 .mis-employee-overview .mis-performance-card { display: flex; min-height: 240px; flex: 1 1 auto; flex-direction: column; margin-bottom: 0; }
 .mis-employee-overview .mis-performance-card > .fin-table-empty-scroll { min-height: 0; flex: 1 1 auto; }
 .mis-employee-overview .mis-performance-card .fin-empty-state { min-height: 0; }
-.mis-record-view .review-workspace { min-height: 0; overflow: hidden; }
-.mis-record-view .review-information { display: flex; min-height: 0; overflow: hidden; padding: 16px 24px 24px; }
-.mis-record-view .fin-content-limit { display: flex; height: 100%; min-height: 0; flex: 1; flex-direction: column; }
+.mis-record-view .review-workspace { display: flex; height: 100dvh; min-height: 0; flex-direction: column; overflow: hidden; }
+.mis-record-view .review-information { display: flex; min-height: 0; flex: 1 1 auto; overflow: hidden; padding: 16px 24px 24px; }
+.mis-record-view .fin-content-limit { display: flex; height: auto; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow: hidden; }
 .mis-record-view .fin-page-heading { flex: none; margin-block: 0 14px; }
 .mis-record-view #mis-overview-metrics { flex: none; }
 .mis-record-view #mis-overview-metrics[hidden] { display: none; }
