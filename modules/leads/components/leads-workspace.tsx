@@ -368,12 +368,14 @@ function EnquiryActions({ label, canDelete, onView, onEdit, onAssign, onStatus, 
 const pageSize = 20;
 
 function Pager({ label, page, pages, onPage }: { label: string; page: number; pages: number; onPage: (page: number) => void }) {
+  const firstPage = Math.max(1, Math.min(page - 1, pages - 2));
+  const pageNumbers = Array.from({ length: Math.min(pages, 3) }, (_, index) => firstPage + index);
   return (
     <footer className="ld-pager">
       <span>{label}</span>
       <div className="ld-pages">
         <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><RiArrowLeftSLine className="mx-auto size-4" /></button>
-        {Array.from({ length: pages }, (_, index) => index + 1).map(number => (
+        {pageNumbers.map(number => (
           <button key={number} type="button" aria-current={number === page ? "page" : undefined} onClick={() => onPage(number)}>{number}</button>
         ))}
         <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}><RiArrowRightSLine className="mx-auto size-4" /></button>

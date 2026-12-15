@@ -54,6 +54,8 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
   });
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages);
+  const firstPage = Math.max(1, Math.min(current - 1, pages - 2));
+  const pageNumbers = Array.from({ length: Math.min(pages, 3) }, (_, index) => firstPage + index);
   const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
   const start = filtered.length ? (current - 1) * pageSize + 1 : 0;
   const converted = scoped.filter(row => row.status === "Converted").length;
@@ -148,8 +150,8 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
           <span>Showing {start}–{Math.min(current * pageSize, filtered.length)} of {filtered.length} leads</span>
           <div>
             <button type="button" aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)}><RiArrowLeftSLine /></button>
-            {Array.from({ length: pages }, (_, index) => (
-              <button key={index} type="button" aria-current={current === index + 1 ? "page" : undefined} onClick={() => setPage(index + 1)}>{index + 1}</button>
+            {pageNumbers.map(number => (
+              <button key={number} type="button" aria-current={current === number ? "page" : undefined} onClick={() => setPage(number)}>{number}</button>
             ))}
             <button type="button" aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)}><RiArrowRightSLine /></button>
           </div>

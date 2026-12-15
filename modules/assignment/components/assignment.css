@@ -158,37 +158,37 @@ html:has(.assignment-shell), body:has(.assignment-shell) { height: 100%; overflo
 }
 
 /* Match the readable scale used in Lead Management while keeping the assignment view compact. */
-.assignment-brand strong { font-size: 22px; }
-.assignment-brand span { font-size: 12px; }
-.assignment-side-link { min-height: 44px; font-size: 15px; }
-.assignment-side-link svg { width: 19px; height: 19px; }
-.assignment-account strong { font-size: 14px; }
-.assignment-account small { font-size: 12px; }
-.assignment-page-header { min-height: 92px; }
-.assignment-title-icon { width: 48px; height: 48px; }
-.assignment-title-icon svg { width: 24px; height: 24px; }
-.assignment-title-copy h1 { font-size: 26px; }
-.assignment-title-copy p { font-size: 14px; }
-.assignment-header-meta > span:not(.assignment-user-avatar) { font-size: 12px; }
-.assignment-header-meta strong { font-size: 15px; }
-.assignment-user-avatar { width: 40px; height: 40px; font-size: 13px; }
-.assignment-tabs > button[role="tab"] { font-size: 15px; }
-.assignment-bulk-row { min-height: 48px; }
-.assignment-bulk-row > span { font-size: 13px; }
-.assignment-record-table th, .assignment-history-table th { height: 48px; font-size: 13px; }
-.assignment-record-table td { height: 48px; font-size: 13px; }
-.assignment-history-table td { height: 64px; font-size: 13px; }
+.assignment-brand strong { font-size: 20px; }
+.assignment-brand span { font-size: 11px; }
+.assignment-side-link { min-height: 42px; font-size: 13px; font-weight: 500; }
+.assignment-side-link svg { width: 18px; height: 18px; }
+.assignment-account strong { font-size: 12px; font-weight: 550; }
+.assignment-account small { font-size: 11px; }
+.assignment-page-header { min-height: 82px; }
+.assignment-title-icon { width: 42px; height: 42px; }
+.assignment-title-icon svg { width: 21px; height: 21px; }
+.assignment-title-copy h1 { font-size: 22px; font-weight: 600; }
+.assignment-title-copy p { font-size: 12px; }
+.assignment-header-meta > span:not(.assignment-user-avatar) { font-size: 11px; }
+.assignment-header-meta strong { font-size: 13px; font-weight: 550; }
+.assignment-user-avatar { width: 36px; height: 36px; font-size: 11px; }
+.assignment-tabs > button[role="tab"] { font-size: 13px; font-weight: 500; }
+.assignment-bulk-row { min-height: 42px; }
+.assignment-bulk-row > span { font-size: 11px; }
+.assignment-record-table th, .assignment-history-table th { height: 42px; font-size: 11px; font-weight: 550; }
+.assignment-record-table td { height: 44px; font-size: 12px; }
+.assignment-history-table td { height: 56px; font-size: 12px; }
 .assignment-record-table th:last-child, .assignment-record-table td:last-child { width: auto; text-align: start; }
-.assignment-opportunity strong, .assignment-history-id strong { font-size: 15px; }
-.assignment-opportunity small, .assignment-history-id small, .assignment-history-date small { font-size: 12px; }
-.assignment-source, .assignment-category { padding: 5px 10px; font-size: 12px; }
+.assignment-opportunity strong, .assignment-history-id strong { font-size: 13px; font-weight: 550; }
+.assignment-opportunity small, .assignment-history-id small, .assignment-history-date small { font-size: 11px; }
+.assignment-source, .assignment-category { padding: 4px 8px; font-size: 11px; }
 .assignment-owner > span:first-child { width: 34px; height: 34px; font-size: 11px; }
-.assignment-owner strong { font-size: 13px; }
-.assignment-owner small { font-size: 11px; }
-.assignment-stage-pill { font-size: 13px; }
-.assignment-created { font-size: 12px; }
-.assignment-pager { min-height: 50px; font-size: 12px; }
-.assignment-pager button { width: 32px; height: 32px; }
+.assignment-owner strong { font-size: 12px; font-weight: 500; }
+.assignment-owner small { font-size: 10px; }
+.assignment-stage-pill { font-size: 11px; }
+.assignment-created { font-size: 11px; }
+.assignment-pager { min-height: 44px; font-size: 11px; }
+.assignment-pager button { width: 29px; height: 29px; }
 
 .assignment-confirm-dialog { gap: 10px; padding-block: 18px; }
 .assignment-confirm-dialog > div:first-child { padding-inline: 24px; }

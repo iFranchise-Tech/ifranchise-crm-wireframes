@@ -50,9 +50,9 @@ body:has(.ld-shell) {
   border-top: 0;
   box-shadow: inset 0 -1px 0 var(--color-separator-border);
   color: var(--color-text-secondary);
-  font-size: var(--text-body-2-semibold);
-  font-weight: 600;
-  line-height: var(--text-body-2-semibold--line-height);
+  font-size: var(--text-caption-1-semibold);
+  font-weight: 550;
+  line-height: var(--text-caption-1-semibold--line-height);
   text-align: start;
   vertical-align: middle;
 }
@@ -64,7 +64,7 @@ body:has(.ld-shell) {
 
 .ld-board .bui-table td {
   color: var(--color-text-primary);
-  font-size: var(--text-body-2-regular);
+  font-size: var(--text-caption-1-regular);
   vertical-align: middle;
 }
 
@@ -555,10 +555,10 @@ button.ld-stat:hover { border-color: #d5d5dc; background: #fafafa; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-top: 1px solid #ececf1;
   color: var(--color-text-tertiary);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .ld-pages {
@@ -567,8 +567,8 @@ button.ld-stat:hover { border-color: #d5d5dc; background: #fafafa; }
 }
 
 .ld-pages button {
-  min-width: 32px;
-  height: 32px;
+  min-width: 30px;
+  height: 30px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -976,19 +976,19 @@ button.ld-inline { display: flex; align-items: center; text-align: start; }
   background: #f3f4f6;
   padding: 10px 12px;
   color: #1b1e27;
-  font-size: var(--text-body-2-semibold);
-  font-weight: 600;
-  line-height: var(--text-body-2-semibold--line-height);
+  font-size: var(--text-caption-1-semibold);
+  font-weight: 550;
+  line-height: var(--text-caption-1-semibold--line-height);
   text-align: start;
 }
-.ld-source-table td { padding: 12px; border-bottom: 1px solid #f0f1f4; color: var(--color-text-primary); font-size: var(--text-body-2-regular); line-height: var(--text-body-2-regular--line-height); vertical-align: middle; }
+.ld-source-table td { padding: 10px 12px; border-bottom: 1px solid #f0f1f4; color: var(--color-text-primary); font-size: var(--text-caption-1-regular); line-height: var(--text-caption-1-regular--line-height); vertical-align: middle; }
 .ld-source-table input { accent-color: var(--brand); }
 .ld-source-person { display: flex; align-items: center; gap: 8px; }
-.ld-source-person strong { display: block; font-size: var(--text-body-2-medium); font-weight: 500; line-height: var(--text-body-2-medium--line-height); }
+.ld-source-person strong { display: block; font-size: var(--text-caption-1-medium); font-weight: 500; line-height: var(--text-caption-1-medium--line-height); }
 .ld-source-person em { display: block; color: var(--color-text-tertiary); font-size: var(--text-caption-1-regular); font-style: normal; font-weight: 400; line-height: var(--text-caption-1-regular--line-height); }
-.ld-source-contact span { display: block; color: var(--color-text-primary); font-size: var(--text-body-2-regular); line-height: var(--text-body-2-regular--line-height); }
+.ld-source-contact span { display: block; color: var(--color-text-primary); font-size: var(--text-caption-1-regular); line-height: var(--text-caption-1-regular--line-height); }
 .ld-source-contact span + span { color: var(--color-text-tertiary); font-size: var(--text-caption-1-regular); line-height: var(--text-caption-1-regular--line-height); }
-.ld-source-when strong { display: block; font-size: var(--text-body-2-regular); font-weight: 500; line-height: var(--text-body-2-regular--line-height); }
+.ld-source-when strong { display: block; font-size: var(--text-caption-1-regular); font-weight: 500; line-height: var(--text-caption-1-regular--line-height); }
 .ld-source-when em { display: block; color: var(--color-text-tertiary); font-size: var(--text-caption-1-regular); font-style: normal; font-weight: 400; line-height: var(--text-caption-1-regular--line-height); }
 .ld-source-empty { padding: 28px 12px; color: #6e6e73; text-align: center; }
 
@@ -999,19 +999,19 @@ button.ld-inline { display: flex; align-items: center; text-align: start; }
   gap: 12px;
   margin-top: 12px;
   color: #6e6e73;
-  font-size: 13px;
+  font-size: 12px;
 }
 .ld-source-pager div { display: flex; gap: 4px; }
 .ld-source-pager button {
   display: grid;
-  min-width: 32px;
-  height: 32px;
+  min-width: 30px;
+  height: 30px;
   place-items: center;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: #3f4451;
-  font-weight: 600;
+  font-weight: 500;
 }
 .ld-source-pager button[aria-current="page"] { background: var(--brand); color: #fff; }
 .ld-source-pager button:disabled { opacity: 0.35; }
