@@ -305,7 +305,6 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const [exportReports, setExportReports] = useState<string[]>([]);
   const accessReportFade = useScrollFade();
   const reportTableFade = useScrollFade();
-  const overviewFade = useScrollFade();
   useEffect(() => {
     const syncProfile = () => {
       const profile = readActiveCrmRole();
@@ -716,7 +715,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
         </div>
       </section>
     </div> : null}
-    <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}<footer><span>Showing {Math.min(dashboardOpportunities.length, 250)} of {dashboardOpportunities.length} opportunity records</span><span>Sample CRM records · read-only</span></footer></section>
+    <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}</section>
   </>;
   const accessManagement = <div className="mis-access-management">
     <PageHeading title="Access management" description="Choose which MIS reports each designation or person can view and export." actions={<Button onClick={saveAccessRule}>Save access</Button>} />
@@ -755,7 +754,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       </div>
     </section>
   </div>;
-  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} onContentScroll={current === "Overview" ? overviewFade.onScroll : undefined} contentOverlay={current === "Overview" ? <ScrollFade progress={overviewFade.progress} /> : undefined} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
+  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace mis-overview-view${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
     {allowedViews.length === 0 ? <section className="fin-panel p-6"><h2 className="text-headline-medium text-text-primary">No reports assigned</h2><p className="mt-2 text-body-regular text-text-secondary">Ask a CEO or Super Admin to grant report access for your designation or account.</p></section> : current === "Overview" ? overview : current === "Access management" && isAccessManager ? accessManagement : <>
     <PageHeading title={current} description={`${current} · filtered report records.`} actions={<>{reportViewTabs}{selectedSourcePill}{reportHeadingControls}</>} />

@@ -8,8 +8,8 @@ import "./workspaces.css";
 
 export type ModuleView = { id: string; label: string };
 
-export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, sidebarFooter, className, headerTitleOnly = false, onContentScroll, contentOverlay }: {
-  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; sidebarFooter?: ReactNode; className?: string; headerTitleOnly?: boolean; onContentScroll?: UIEventHandler<HTMLDivElement>; contentOverlay?: ReactNode;
+export function ModuleFrame({ moduleId, moduleName, icon, current, views, children, controls, sidebarFooter, className, headerTitleOnly = false }: {
+  moduleId: string; moduleName: string; icon: IconName; current: string; views: ModuleView[]; children: ReactNode; controls?: ReactNode; sidebarFooter?: ReactNode; className?: string; headerTitleOnly?: boolean;
 }) {
   const base = `/library/modules/${moduleId}`;
   const navigation = <nav className="review-navigation fin-module-nav" aria-label={`${moduleName} navigation`}>
@@ -17,10 +17,7 @@ export function ModuleFrame({ moduleId, moduleName, icon, current, views, childr
   </nav>;
   return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} sidebarFooter={sidebarFooter} moduleDropdown controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
     <div className="review-information fin-page-content">
-      <div className="fin-content-limit" onScroll={onContentScroll}>
-        {children}
-      </div>
-      {contentOverlay}
+      <div className="fin-content-limit">{children}</div>
     </div>
   </ReviewShell>;
 }

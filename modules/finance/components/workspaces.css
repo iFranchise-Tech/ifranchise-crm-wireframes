@@ -333,6 +333,15 @@
 .mis-workspace .fin-content-limit { max-width: 1760px; }
 .mis-workspace .review-information { position: relative; display: flex; min-height: 0; overflow: hidden; }
 .mis-workspace .fin-content-limit { height: 100%; min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; scroll-behavior: smooth; }
+.review-shell.mis-overview-view { height: auto; min-height: 100dvh; align-items: start; overflow: visible; }
+.mis-overview-view > .review-sidebar { position: sticky; top: 0; height: 100dvh; align-self: start; }
+.mis-overview-view .review-workspace { display: flex; height: auto; min-height: 100dvh; flex-direction: column; }
+.mis-overview-view .review-toolbar { display: none; }
+.mis-overview-view .review-information { display: block; min-height: 0; overflow: visible; }
+.mis-overview-view .fin-content-limit { width: 100%; height: auto; min-height: 0; margin-inline: auto; overflow: visible; }
+.mis-overview-view.mis-employee-overview .fin-content-limit { display: block; }
+.mis-overview-view.mis-employee-overview .mis-performance-card { flex: none; margin-bottom: 16px; }
+.mis-overview-view.mis-employee-overview .mis-performance-card > .fin-table-empty-scroll { min-height: 180px; }
 .mis-employee-overview .review-information { display: flex; }
 .mis-employee-overview .fin-content-limit { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .mis-employee-overview .fin-page-heading, .mis-employee-overview #mis-overview-metrics, .mis-employee-overview .mis-overview-grid { flex: none; }
@@ -591,7 +600,6 @@
 .mis-performance-card .fin-table th { padding: 13px 18px; font-size: 11px; }
 .mis-performance-card .fin-table td { padding: 15px 18px; color: var(--color-text-secondary); font-size: 12px; }
 .mis-performance-card .fin-table td strong { color: var(--color-text-primary); }
-.mis-performance-card > footer { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; border-top: 1px solid var(--color-separator-border); color: var(--color-text-tertiary); font-size: 11px; }
 .mis-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, .8fr); gap: 16px; margin-bottom: 20px; }
 .mis-insight-card { position: relative; background: var(--color-background-primary-default); }
 .mis-meeting-visual { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: 20px; padding: 0 20px; }
@@ -616,7 +624,7 @@
 .mis-meeting-connection > div { display: grid; gap: 2px; }
 .mis-meeting-connection strong { color: var(--color-text-secondary); font-size: 10px; font-weight: 600; }
 .mis-meeting-connection > div > span { color: var(--color-text-tertiary); font-size: 10px; }
-.mis-finance-chart { display: grid; gap: 13px; padding: 0 20px; }
+.mis-finance-chart { display: grid; align-content: start; gap: 13px; padding: 0 20px 20px; }
 .mis-finance-chart-row { display: grid; gap: 6px; }
 .mis-finance-chart-row > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--color-text-secondary); font-size: 10px; }
 .mis-finance-chart-row strong { overflow: hidden; color: var(--color-text-primary); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -629,7 +637,7 @@
 @keyframes mis-connection-pulse { 0% { transform: scale(.65); opacity: .55; } 75%, 100% { transform: scale(1.65); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mis-meeting-ring-progress, .mis-finance-bar, .mis-connection-pulse::after { animation: none; transition: none; } .mis-finance-bar { transform: scaleX(1); } }
 @media (max-width: 1100px) { .mis-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mis-overview-grid, .mis-bottom-grid { grid-template-columns: minmax(0, 1fr); } .mis-employee-overview .mis-performance-card { min-height: 320px; flex: none; } }
-@media (max-width: 700px) { .mis-shell-controls { gap: 8px; } .mis-sample-tag { display: none; } .mis-readonly-tag { display: none; } .mis-shell-controls .fin-role-select { width: 145px; } .mis-heading-actions { width: 100%; justify-content: flex-start; } .mis-filter-body { padding-inline: 16px !important; } .mis-filter-header { padding-inline: 16px !important; } .mis-filter-footer { padding-inline: 16px !important; } .mis-kpi-grid { gap: 9px; } .mis-kpi-card { min-height: 118px; padding: 14px; } .mis-kpi-card > strong { font-size: 22px; } .mis-dashboard-card > header { padding: 14px; } .mis-trend-chart { padding-inline: 10px; } .mis-trend-legend { flex-wrap: wrap; gap: 8px 14px; padding-block: 10px; } .mis-trend-legend > strong { width: 100%; margin: 0; } .mis-source-visual { grid-template-columns: 1fr; justify-items: center; gap: 12px; padding-inline: 14px; } .mis-source-columns { width: 100%; min-height: 132px; } .mis-source-column { grid-template-rows: 16px minmax(74px, 1fr) 30px; } .mis-source-column-track { width: min(100%, 32px); } .mis-meeting-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding-inline: 14px; } .mis-meeting-ring { width: 96px; height: 96px; } .mis-meeting-ring-progress { transform-box: view-box; transform-origin: 56px 56px; } .mis-meeting-stat { padding: 8px; } .mis-finance-chart { gap: 11px; padding-inline: 14px; } .mis-performance-card > header { align-items: flex-start; flex-direction: column; } .mis-performance-tabs { width: 100%; justify-content: space-between; } .mis-performance-tabs button { flex: 1; padding-inline: 6px; } .mis-performance-card > footer { align-items: flex-start; flex-direction: column; padding-inline: 14px; } }
+@media (max-width: 700px) { .review-shell.mis-overview-view { display: block; min-height: 100svh; } .mis-overview-view .review-workspace { min-height: 100svh; } .mis-overview-view .review-toolbar { display: flex; } .mis-overview-view .review-information { padding: 16px 20px 28px; } .mis-shell-controls { gap: 8px; } .mis-sample-tag { display: none; } .mis-readonly-tag { display: none; } .mis-shell-controls .fin-role-select { width: 145px; } .mis-heading-actions { width: 100%; justify-content: flex-start; } .mis-filter-body { padding-inline: 16px !important; } .mis-filter-header { padding-inline: 16px !important; } .mis-filter-footer { padding-inline: 16px !important; } .mis-kpi-grid { gap: 9px; } .mis-kpi-card { min-height: 118px; padding: 14px; } .mis-kpi-card > strong { font-size: 22px; } .mis-dashboard-card > header { padding: 14px; } .mis-trend-chart { padding-inline: 10px; } .mis-trend-legend { flex-wrap: wrap; gap: 8px 14px; padding-block: 10px; } .mis-trend-legend > strong { width: 100%; margin: 0; } .mis-source-visual { grid-template-columns: 1fr; justify-items: center; gap: 12px; padding-inline: 14px; } .mis-source-columns { width: 100%; min-height: 132px; } .mis-source-column { grid-template-rows: 16px minmax(74px, 1fr) 30px; } .mis-source-column-track { width: min(100%, 32px); } .mis-meeting-visual { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding-inline: 14px; } .mis-meeting-ring { width: 96px; height: 96px; } .mis-meeting-ring-progress { transform-box: view-box; transform-origin: 56px 56px; } .mis-meeting-stat { padding: 8px; } .mis-finance-chart { gap: 11px; padding-inline: 14px; } .mis-performance-card > header { align-items: flex-start; flex-direction: column; } .mis-performance-tabs { width: 100%; justify-content: space-between; } .mis-performance-tabs button { flex: 1; padding-inline: 6px; } }
 .fin-file-field input { width: 100%; padding: 8px; border: 1px solid var(--color-border-button-default); border-radius: 10px; background: var(--color-background-primary-default); color: var(--color-text-primary); }
 .fin-invoice-clickable-row { cursor: pointer; }
 .fin-invoice-clickable-row:hover { background: var(--color-background-secondary-default); }
