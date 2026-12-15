@@ -184,6 +184,7 @@ function InstagramSourceLogo() {
 
 function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initialEnquiries; opportunities: typeof initialOpportunities }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const gradientId = useId().replace(/:/g, "");
   const points = Array.from({ length: 8 }, (_, index) => {
     const start = Math.floor(index * enquiries.length / 8);
     const end = Math.floor((index + 1) * enquiries.length / 8);
@@ -196,33 +197,43 @@ function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initia
   const plotTop = 14;
   const plotBottom = height - 31;
   const plotHeight = plotBottom - plotTop;
-  const scaleMax = Math.max(1, ...points.map(point => point.leads + point.opportunities));
-  const x = (index: number) => 48 + index * ((width - 82) / points.length) + (width - 82) / points.length / 2;
-  const barWidth = 24;
-  const barHeight = (value: number) => Math.max(value > 0 ? 2 : 0, value / scaleMax * plotHeight);
+  const scaleMax = Math.max(1, ...points.flatMap(point => [point.leads, point.opportunities]));
+  const x = (index: number) => 50 + index * ((width - 86) / (points.length - 1));
+  const y = (value: number) => plotBottom - value / scaleMax * plotHeight;
+  const leadCoordinates = points.map((point, index) => [x(index), y(point.leads)] as const);
+  const opportunityCoordinates = points.map((point, index) => [x(index), y(point.opportunities)] as const);
+  const smoothPath = (coordinates: readonly (readonly [number, number])[]) => coordinates.reduce((path, point, index) => {
+    if (index === 0) return `M ${point[0]} ${point[1]}`;
+    const previous = coordinates[index - 1];
+    const control = (point[0] - previous[0]) * 0.42;
+    return `${path} C ${previous[0] + control} ${previous[1]}, ${point[0] - control} ${point[1]}, ${point[0]} ${point[1]}`;
+  }, "");
+  const leadLine = smoothPath(leadCoordinates);
+  const opportunityLine = smoothPath(opportunityCoordinates);
+  const leadArea = `${leadLine} L ${x(points.length - 1)} ${plotBottom} L ${x(0)} ${plotBottom} Z`;
   const activePoint = activeIndex === null ? null : points[activeIndex];
   const tooltipX = activeIndex === null ? 0 : Math.max(46, Math.min(width - 202, x(activeIndex) - 92));
   const activeTotal = activePoint ? activePoint.leads + activePoint.opportunities : 0;
-  const tooltipY = activeIndex === null ? 0 : Math.max(4, plotBottom - barHeight(activeTotal) - 62);
+  const tooltipY = activeIndex === null || !activePoint ? 0 : Math.max(4, Math.min(plotBottom - 62, y(Math.max(activePoint.leads, activePoint.opportunities)) - 62));
   return <div className="mis-trend-chart">
-    <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Lead and opportunity counts by week. Focus or hover over a bar to see its details.">
+    <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Lead and opportunity counts by week. Focus or hover over a point to see its details.">
+      <defs>
+        <linearGradient id={`${gradientId}-lead-area`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" className="mis-chart-gradient-lead-start" /><stop offset="100%" className="mis-chart-gradient-lead-end" /></linearGradient>
+      </defs>
       {[0, 1, 2, 3].map(index => { const lineY = plotTop + index * (plotHeight / 3); return <g key={index}><line x1="42" x2={width - 22} y1={lineY} y2={lineY} className="mis-chart-gridline" /><text x="30" y={lineY + 4} textAnchor="end" className="mis-chart-axis-label">{Math.round(scaleMax * (1 - index / 3))}</text></g>; })}
+      <path d={leadArea} fill={`url(#${gradientId}-lead-area)`} className="mis-chart-area" />
+      <path d={opportunityLine} className="mis-chart-line mis-chart-line-opportunities" pathLength="1" />
+      <path d={leadLine} className="mis-chart-line mis-chart-line-leads" pathLength="1" />
       {points.map((point, index) => {
-        const center = x(index);
-        const leadsHeight = barHeight(point.leads);
-        const opportunitiesHeight = barHeight(point.opportunities);
-        const totalHeight = leadsHeight + opportunitiesHeight;
-        const barY = plotBottom - totalHeight;
         const isActive = activeIndex === index;
         const description = `${point.label}: ${point.leads} leads generated and ${point.opportunities} opportunities created.`;
         return <g key={point.label}>
-          <g className={`mis-chart-bar-group ${isActive ? "is-active" : ""}`} role="img" tabIndex={0} aria-label={description} onPointerEnter={() => setActiveIndex(index)} onPointerLeave={() => setActiveIndex(current => current === index ? null : current)} onFocus={() => setActiveIndex(index)} onBlur={() => setActiveIndex(current => current === index ? null : current)}>
-            {point.leads > 0 ? <rect x={center - barWidth / 2} y={plotBottom - leadsHeight} width={barWidth} height={leadsHeight} rx="4" className="mis-chart-bar-leads" /> : null}
-            {point.opportunities > 0 ? <rect x={center - barWidth / 2} y={barY} width={barWidth} height={opportunitiesHeight} rx="4" className="mis-chart-bar-opportunities" /> : null}
-            {point.leads > 0 && point.opportunities > 0 ? <rect x={center - barWidth / 2} y={plotBottom - leadsHeight - 3} width={barWidth} height="4" className="mis-chart-bar-opportunities-cap" /> : null}
-            <rect x={center - barWidth / 2 - 5} y={plotBottom - totalHeight} width={barWidth + 10} height={Math.max(totalHeight, 8)} fill="transparent" className="mis-chart-hit-area" />
+          <g className={`mis-chart-point-group ${isActive ? "is-active" : ""}`} role="img" tabIndex={0} aria-label={description} onPointerEnter={() => setActiveIndex(index)} onPointerLeave={() => setActiveIndex(current => current === index ? null : current)} onFocus={() => setActiveIndex(index)} onBlur={() => setActiveIndex(current => current === index ? null : current)}>
+            <circle cx={x(index)} cy={y(point.leads)} r={isActive ? 6 : 4.5} className="mis-chart-point mis-chart-point-leads" />
+            <circle cx={x(index)} cy={y(point.opportunities)} r={isActive ? 5 : 3.5} className="mis-chart-point mis-chart-point-opportunities" />
+            <circle cx={x(index)} cy={Math.min(y(point.leads), y(point.opportunities))} r="15" className="mis-chart-hit-area" />
           </g>
-          <text x={center} y={height - 7} textAnchor="middle" className="mis-chart-axis-label">{point.label}</text>
+          <text x={x(index)} y={height - 7} textAnchor="middle" className="mis-chart-axis-label">W{index + 1}</text>
         </g>;
       })}
       {activePoint ? <g className="mis-chart-tooltip" aria-hidden="true" pointerEvents="none" transform={`translate(${tooltipX} ${tooltipY})`}>
@@ -232,7 +243,32 @@ function DashboardTrend({ enquiries, opportunities }: { enquiries: typeof initia
         <text x="10" y="48">Opportunities: {activePoint.opportunities}</text>
       </g> : null}
     </svg>
-    <div className="mis-trend-legend"><span><i />Leads generated</span><span><i />Opportunities created</span><strong>{opportunities.length} opportunities created</strong></div>
+    <div className="mis-trend-legend"><span><i />Leads generated</span><span><i />Opportunities created</span><strong>{enquiries.length} leads · {opportunities.length} opportunities</strong></div>
+  </div>;
+}
+
+function SourceDonut({ sources, total }: { sources: { name: string; count: number }[]; total: number }) {
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const maxSourceCount = Math.max(1, ...sources.map(source => source.count));
+  let offset = 0;
+  return <div className="mis-source-visual">
+    <svg className="mis-source-donut" viewBox="0 0 112 112" role="img" aria-label={`${total} leads across ${sources.length} lead sources`}>
+      <circle className="mis-source-donut-track" cx="56" cy="56" r={radius} />
+      {sources.map((source, index) => {
+        const length = total ? source.count / total * circumference : 0;
+        const segment = <circle key={source.name} className={`mis-source-donut-segment mis-source-donut-segment-${index % 5}`} cx="56" cy="56" r={radius} strokeDasharray={`${length} ${circumference - length}`} strokeDashoffset={-offset} />;
+        offset += length;
+        return segment;
+      })}
+      <text className="mis-source-donut-total" x="56" y="53" textAnchor="middle">{total}</text>
+      <text className="mis-source-donut-label" x="56" y="69" textAnchor="middle">total leads</text>
+    </svg>
+    <div className="mis-source-columns" role="list" aria-label="Lead counts by source">{sources.map((source, index) => <div className="mis-source-column" key={source.name} role="listitem" aria-label={`${source.name}: ${source.count} leads`} style={{ animationDelay: `${index * 75}ms` }}>
+      <strong>{source.count}</strong>
+      <span className="mis-source-column-track"><i className={`mis-source-column-bar mis-source-column-bar-${index % 5}`} style={{ height: `${Math.max(4, source.count / maxSourceCount * 100)}%`, animationDelay: `${index * 75}ms` }} /></span>
+      <span className="mis-source-brand-logo" aria-hidden="true"><SourceLogo source={source.name} /></span>
+    </div>)}</div>
   </div>;
 }
 
@@ -379,9 +415,20 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
   const dashboardCollections = finance.payments.filter(payment => payment.status === "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
   const sampleMeetings = initialActivities.filter(item => item.kind === "meeting" && isDateInRange(item.createdAt, range, from, to) && (employee === "All employees" || item.createdBy === employee) && (team === "All teams" || employeeTeamMap.get(item.createdBy) === team));
   const recordedMeetingCount = Math.max(meetings.length, sampleMeetings.length);
-  const completedMeetingCount = Math.max(meetings.filter(item => /complete|conduct/i.test(item.status)).length, sampleMeetings.filter(item => /complete|conduct/i.test(item.status)).length);
+  const completedMeetingCount = Math.min(recordedMeetingCount, Math.max(meetings.filter(item => /complete|conduct/i.test(item.status)).length, sampleMeetings.filter(item => /complete|conduct/i.test(item.status)).length));
+  const awaitingMeetingCount = Math.max(0, recordedMeetingCount - completedMeetingCount);
+  const completedMeetingRatio = recordedMeetingCount ? completedMeetingCount / recordedMeetingCount : 0;
   const sourceRollup = Array.from(new Set(dashboardEnquiries.map(item => item.originalSource))).map(name => ({ name, count: dashboardEnquiries.filter(item => item.originalSource === name).length })).sort((a, b) => b.count - a.count);
-  const maxSourceCount = Math.max(1, ...sourceRollup.map(item => item.count));
+  const bookedDealValue = dashboardWon.reduce((sum, item) => sum + item.value, 0);
+  const outstandingBalance = dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0);
+  const pendingVerification = finance.payments.filter(payment => payment.status !== "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0);
+  const financialMetrics = [
+    { label: "Booked deal value", value: bookedDealValue },
+    { label: "Verified collections", value: dashboardCollections },
+    { label: "Outstanding balance", value: outstandingBalance },
+    { label: "Pending verification", value: pendingVerification },
+  ];
+  const financialScale = Math.max(1, ...financialMetrics.map(item => item.value));
   const overviewMetrics = [
     { label: "Leads generated", value: String(dashboardEnquiries.length), note: `${dashboardEnquiries.filter(item => item.owner).length} assigned · ${dashboardEnquiries.filter(item => !item.owner).length} unassigned`, icon: RiUserLine },
     { label: "Active opportunities", value: String(dashboardActive.length), note: `${dashboardOpportunities.filter(item => item.stageId === "new").length} new · ${dashboardOpportunities.filter(item => item.stageId === "hot").length} hot opportunities`, icon: RiBriefcaseLine },
@@ -635,14 +682,40 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
     })}
   </DataTable>;
   const overview = <>
-    <PageHeading title="MIS Dashboard" titleExtra={<Dropdown isOpen={definitionsOpen} onOpenChange={setDefinitionsOpen}><DropdownTrigger className="mis-title-info-trigger" aria-label="Report information" aria-expanded={definitionsOpen}><RiInformationLine aria-hidden="true" /></DropdownTrigger><DropdownPopover aria-label="Report information" placement="bottom start" offset={8} className="mis-definitions-popover"><strong>How dashboard figures are calculated</strong><p>Leads use non-job enquiries. Active opportunities exclude won and lost stages. Booked deal value uses won opportunities. Collections include verified payments only.</p></DropdownPopover></Dropdown>} description="A connected view of your business performance." actions={reportHeadingControls} />
+    <PageHeading title="MIS Dashboard" titleExtra={<Dropdown isOpen={definitionsOpen} onOpenChange={setDefinitionsOpen}><DropdownTrigger className="mis-title-info-trigger" aria-label="Report information" aria-expanded={definitionsOpen}><RiInformationLine aria-hidden="true" /></DropdownTrigger><DropdownPopover aria-label="Report information" placement="bottom start" offset={8} className="mis-definitions-popover"><strong>How dashboard figures are calculated</strong><p>Leads use non-job enquiries. Active opportunities exclude won and lost stages. Booked deal value uses won opportunities. Collections include verified payments only.</p></DropdownPopover></Dropdown>} actions={reportHeadingControls} />
 
-    <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{overviewMetrics.map(({ label, value, icon: Icon }) => <article className="mis-kpi-card" key={label}><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>)}</div>
+    <div className="mis-kpi-grid" id="mis-overview-metrics" hidden={!overviewOpen}>{overviewMetrics.map(({ label, value, icon: Icon }) => <article className="mis-kpi-card" key={label}><svg className="mis-kpi-flow" viewBox="0 0 360 80" preserveAspectRatio="none" aria-hidden="true"><path className="mis-kpi-flow-back" d="M-8 48 C38 22 66 60 112 44 S190 26 236 45 S312 59 368 30 V88 H-8Z" /><path className="mis-kpi-flow-front" d="M-8 59 C40 42 74 67 124 54 S200 40 250 55 S322 65 368 48 V88 H-8Z" /></svg><div className="mis-kpi-label"><span>{label}</span><i><Icon aria-hidden="true" /></i></div><strong>{value}</strong></article>)}</div>
     <div className="mis-overview-grid"><section className="mis-dashboard-card mis-trend-card"><header><div><h3>Lead &amp; opportunity generation</h3><p>New enquiries and opportunities over the selected period</p></div><span>{range === "Last month" ? "Last month" : range}</span></header><DashboardTrend enquiries={dashboardEnquiries} opportunities={dashboardOpportunities} /></section>
-      <section className="mis-dashboard-card mis-source-card"><header><div><h3>Lead sources</h3><p>Where your enquiries come from</p></div><a href="/library/modules/reports?view=Marketing%20%26%20campaigns">View report <RiArrowRightSLine aria-hidden="true" /></a></header><div className="mis-source-list">{sourceRollup.slice(0, 5).map(source => <div className="mis-source-row" key={source.name}><span>{source.name}</span><div><i style={{ width: `${Math.max(4, source.count / maxSourceCount * 100)}%` }} /></div><strong>{source.count}</strong></div>)}{!sourceRollup.length ? <p className="mis-empty-note">No source records match these filters.</p> : null}</div><p className="mis-source-note"><strong>{dashboardEnquiries.length} enquiries</strong> in this period. Counts use the original CRM source field.</p></section></div>
-    <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}<footer><span>Showing {Math.min(dashboardOpportunities.length, 250)} of {dashboardOpportunities.length} opportunity records</span><span>Sample CRM records · read-only</span></footer></section>
-    {!employeeRole ? <div className="mis-bottom-grid"><section className="mis-dashboard-card"><header><div><h3>Meetings &amp; conversations</h3><p>Recorded activity across your authorized scope</p></div><a href="/library/modules/reports?view=Meetings">View report <RiArrowRightSLine aria-hidden="true" /></a></header><div className="mis-summary-list"><div><span>Recorded meetings</span><strong>{recordedMeetingCount}</strong></div><div><span>Completed meetings</span><strong>{completedMeetingCount}</strong></div><div><span>Connected calls</span><strong>Not connected</strong></div><div><span>Total talk time</span><strong>Unavailable</strong></div></div><p className="mis-card-note">Calling metrics require a connected provider; no activity is estimated.</p></section>
-      <section className="mis-dashboard-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header><div className="mis-summary-list"><div><span>Booked deal value</span><strong>{formatDashboardMoney(dashboardWon.reduce((sum, item) => sum + item.value, 0))}</strong></div><div><span>Cohort collections to date</span><strong>{formatDashboardMoney(dashboardCollections)}</strong></div><div><span>Outstanding balance</span><strong>{formatDashboardMoney(dashboardOpportunities.reduce((sum, item) => sum + Math.max(0, item.value - paymentTotals(finance, item.id).verified), 0))}</strong></div><div><span>Pending verification</span><strong>{formatDashboardMoney(finance.payments.filter(payment => payment.status !== "Verified" && dashboardOpportunities.some(item => item.id === payment.opportunityId)).reduce((sum, payment) => sum + payment.amount, 0))}</strong></div></div></section></div> : null}
+      <section className="mis-dashboard-card mis-source-card"><header><div><h3>Lead sources</h3><p>Where your enquiries come from</p></div><a href="/library/modules/reports?view=Marketing%20%26%20campaigns">View report <RiArrowRightSLine aria-hidden="true" /></a></header>{sourceRollup.length ? <SourceDonut sources={sourceRollup.slice(0, 5)} total={dashboardEnquiries.length} /> : <div className="mis-source-empty" role="status"><span><RiSearchLine aria-hidden="true" /></span><strong>No lead sources yet</strong><p>Source activity will appear here when matching enquiries are available.</p></div>}<p className="mis-source-note"><strong>{dashboardEnquiries.length} enquiries</strong> in this period. Counts use the original CRM source field.</p></section></div>
+    {!employeeRole ? <div className="mis-bottom-grid">
+      <section className="mis-dashboard-card mis-insight-card mis-meetings-card"><header><div><h3>Meetings &amp; conversations</h3><p>Recorded activity across your authorized scope</p></div><a href="/library/modules/reports?view=Meetings">View report <RiArrowRightSLine aria-hidden="true" /></a></header>
+        <div className="mis-meeting-visual">
+          <div className="mis-meeting-ring-wrap">
+            <svg className="mis-meeting-ring" viewBox="0 0 112 112" role="img" aria-label={`${completedMeetingCount} of ${recordedMeetingCount} recorded meetings completed`}>
+              <circle className="mis-meeting-ring-track" cx="56" cy="56" r="43" />
+              <circle className="mis-meeting-ring-progress" cx="56" cy="56" r="43" strokeDasharray={2 * Math.PI * 43} strokeDashoffset={2 * Math.PI * 43 * (1 - completedMeetingRatio)} />
+              <text className="mis-meeting-ring-value" x="56" y="53" textAnchor="middle">{Math.round(completedMeetingRatio * 100)}%</text>
+              <text className="mis-meeting-ring-label" x="56" y="69" textAnchor="middle">completed</text>
+            </svg>
+            <span className="mis-meeting-total"><strong>{recordedMeetingCount}</strong><span>recorded</span></span>
+          </div>
+          <div className="mis-meeting-details">
+            <div className="mis-meeting-stat"><span><i className="is-complete" />Completed</span><strong>{completedMeetingCount}</strong></div>
+            <div className="mis-meeting-stat"><span><i className="is-awaiting" />Awaiting outcome</span><strong>{awaitingMeetingCount}</strong></div>
+            <div className="mis-meeting-connection"><span className="mis-connection-pulse" /><div><strong>Calling provider</strong><span>Not connected · talk time unavailable</span></div></div>
+          </div>
+        </div>
+      </section>
+      <section className="mis-dashboard-card mis-insight-card mis-financial-card"><header><div><h3>Financial position</h3><p>Verified financial records · selected cohort</p></div></header>
+        <div className="mis-finance-chart" role="img" aria-label={`Financial position comparison. Largest value ${formatDashboardMoney(financialScale)}.`}>
+          {financialMetrics.map((metric, index) => <div className="mis-finance-chart-row" key={metric.label}>
+            <div><span>{metric.label}</span><strong>{formatDashboardMoney(metric.value)}</strong></div>
+            <span className="mis-finance-track"><i className={`mis-finance-bar mis-finance-bar-${index + 1}`} style={{ width: `${metric.value > 0 ? Math.max(3, metric.value / financialScale * 100) : 0}%`, animationDelay: `${index * 90}ms` }} /></span>
+          </div>)}
+        </div>
+      </section>
+    </div> : null}
+    <section className="mis-dashboard-card mis-performance-card"><header><div className="mis-performance-title"><h3>Performance overview</h3><span>{performanceTab === "Employees" ? employees.length : performanceTab === "Teams" ? teams.length : performanceTab === "Brands" ? brands.length : sourceRollup.length}</span></div><div className="mis-performance-tabs" role="tablist" aria-label="Performance breakdown">{["Employees", "Teams", "Brands", "Sources"].map(tab => <button key={tab} role="tab" aria-selected={performanceTab === tab} className={performanceTab === tab ? "is-active" : ""} onClick={() => setPerformanceTab(tab)}>{tab}</button>)}</div></header>{dashboardTable}</section>
   </>;
   const accessManagement = <div className="mis-access-management">
     <PageHeading title="Access management" description="Choose which MIS reports each designation or person can view and export." actions={<Button onClick={saveAccessRule}>Save access</Button>} />
@@ -681,7 +754,7 @@ export function ReportsWorkspace({ view = "Overview" }: { view?: string }) {
       </div>
     </section>
   </div>;
-  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
+  return <ModuleFrame moduleId="reports" moduleName="Reports & MIS" icon="chart" current={current} views={navigationViews} className={current === "Access management" ? "mis-workspace mis-access-view" : current === "Overview" ? `mis-workspace mis-overview-view${employeeRole ? " mis-employee-overview" : ""}` : "mis-workspace mis-record-view"}>
     {notice ? <div className="fin-toast" role="status">{notice}</div> : null}
     {allowedViews.length === 0 ? <section className="fin-panel p-6"><h2 className="text-headline-medium text-text-primary">No reports assigned</h2><p className="mt-2 text-body-regular text-text-secondary">Ask a CEO or Super Admin to grant report access for your designation or account.</p></section> : current === "Overview" ? overview : current === "Access management" && isAccessManager ? accessManagement : <>
     <PageHeading title={current} description={`${current} · filtered report records.`} actions={<>{reportViewTabs}{selectedSourcePill}{reportHeadingControls}</>} />

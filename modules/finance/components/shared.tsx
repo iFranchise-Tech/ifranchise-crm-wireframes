@@ -17,9 +17,7 @@ export function ModuleFrame({ moduleId, moduleName, icon, current, views, childr
   </nav>;
   return <ReviewShell moduleName={moduleName} icon={icon} subtitle="Connected CRM workspace" overviewHref={base} title={current} navigation={navigation} sidebarFooter={sidebarFooter} moduleDropdown controls={controls} className={className} headerTitleOnly={headerTitleOnly}>
     <div className="review-information fin-page-content">
-      <div className="fin-content-limit">
-        {children}
-      </div>
+      <div className="fin-content-limit">{children}</div>
     </div>
   </ReviewShell>;
 }
