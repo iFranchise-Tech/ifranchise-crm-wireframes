@@ -364,7 +364,8 @@
 .mis-record-view .mis-record-table-scroll .fin-table-scroll { height: 100%; max-height: none; }
 .mis-person-cell { display: inline-flex; min-width: 0; align-items: center; gap: 10px; }
 .mis-person-cell > strong { overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.mis-lead-generation-panel .fin-table { border-collapse: collapse; border-spacing: 0; }
+.mis-workspace .fin-table { border-collapse: collapse; border-spacing: 0; }
+.mis-workspace .fin-table th, .mis-workspace .fin-table td { border-inline: 0 !important; box-shadow: none; }
 .mis-lead-generation-panel .fin-table th { border-inline: 0; border-block: 1px solid var(--color-separator-border); background: var(--color-background-secondary-default); box-shadow: none; }
 .mis-lead-generation-panel .fin-table td { border-inline: 0; border-block-end: 1px solid var(--color-separator-border); background: var(--color-background-primary-default); }
 .mis-lead-generation-panel .fin-table tbody tr:last-child td { border-bottom: 1px solid var(--color-separator-border); }
