@@ -88,6 +88,7 @@ type ReviewShellProps = {
   hideSidebarHeading?: boolean;
   hideSidebarSubtitle?: boolean;
   hideToolbarTitle?: boolean;
+  hideToolbar?: boolean;
   hideProfileSwitcher?: boolean;
   hideAllModulesLink?: boolean;
   className?: string;
@@ -95,7 +96,7 @@ type ReviewShellProps = {
 };
 
 /** One workspace for screens, module information and future CRM experiences. */
-export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, navigation, toolbarStart, controls, sidebarAccount, sidebarFooter, moduleDropdown = false, moduleDropdownLabelClassName = "truncate whitespace-nowrap", headerTitleOnly = false, hideSidebarHeading = false, hideSidebarSubtitle = false, hideToolbarTitle = false, hideProfileSwitcher = false, hideAllModulesLink = false, className, children }: ReviewShellProps) {
+export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, navigation, toolbarStart, controls, sidebarAccount, sidebarFooter, moduleDropdown = false, moduleDropdownLabelClassName = "truncate whitespace-nowrap", headerTitleOnly = false, hideSidebarHeading = false, hideSidebarSubtitle = false, hideToolbarTitle = true, hideToolbar = false, hideProfileSwitcher = false, hideAllModulesLink = false, className, children }: ReviewShellProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(true);
@@ -113,6 +114,7 @@ export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, n
   };
 
   const collapsedLayout = sidebarCollapsed;
+  const hasToolbarControls = Boolean(toolbarStart || controls);
   return <div className={className ? `review-shell ${className}` : "review-shell"} data-sidebar-collapsed={collapsedLayout} style={collapsedLayout ? { gridTemplateColumns: "64px minmax(0, 1fr)" } : undefined}>
     <aside className="review-sidebar" aria-label="Module sidebar" data-collapsed={collapsedLayout}>
       <div className="review-sidebar-top">
@@ -133,8 +135,8 @@ export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, n
         </>
       </div>
     </aside>
-    <main className="review-workspace">
-      <header className="review-toolbar">
+    <main className={hideToolbar || !hasToolbarControls ? "review-workspace review-workspace-no-toolbar" : "review-workspace"}>
+      {!hideToolbar && <header className={hasToolbarControls ? "review-toolbar" : "review-toolbar review-toolbar-nav-only"}>
         <button className="icon-button review-menu-button" aria-label="Browse module navigation" onClick={() => dialog.current?.showModal()}><Icon name="menu" /></button>
         {toolbarStart && <div className="review-toolbar-start">{toolbarStart}</div>}
         {!hideToolbarTitle && (headerTitleOnly ? <div className="review-breadcrumb fin-header-title min-w-0 flex-1"><span><Icon name={icon} /></span><h1 className="review-breadcrumb-title">{moduleName}</h1></div> : <Breadcrumb className="review-breadcrumb min-w-0 flex-1" aria-label="Breadcrumb">
@@ -142,7 +144,7 @@ export function ReviewShell({ moduleName, icon, subtitle, overviewHref, title, n
           <BreadcrumbItem current><h1 className="review-breadcrumb-title">{title}</h1></BreadcrumbItem>
         </Breadcrumb>)}
         <div className="ml-auto flex min-w-0 max-w-full items-center gap-3 pe-2">{controls}{!hideProfileSwitcher && <CrmProfileSwitcher className="review-toolbar-profile" />}</div>
-      </header>
+      </header>}
       {children}
     </main>
     <dialog className="review-nav-dialog" ref={dialog} aria-labelledby="review-navigation-title">

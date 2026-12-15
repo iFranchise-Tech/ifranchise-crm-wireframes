@@ -11,6 +11,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "db:migrate:google-calendar": "node scripts/migrate-google-calendar.mjs",
+    "db:migrate:security-platform": "node scripts/migrate-security-platform.mjs",
     "check:routes": "node scripts/check-routes.mjs",
     "test": "node --import ./tests/register-ts-loader.mjs --test tests/*.test.mjs"
   },

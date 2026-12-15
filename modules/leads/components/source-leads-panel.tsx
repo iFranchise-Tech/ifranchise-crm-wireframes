@@ -12,7 +12,7 @@ import { cx } from "@/utils/cx";
 import type { Category, SourceLead } from "../types";
 import { LeadSelect } from "./lead-fields";
 
-const pageSize = 6;
+const pageSize = 20;
 const statusColor: Record<SourceLead["status"], ChipColor> = { New: "purple", "In Progress": "yellow", Qualified: "lime", Converted: "blue" };
 
 function firstName(name: string) {
@@ -86,7 +86,7 @@ export function SourceLeadsPanel({ name, rows, categories, mark, onClose, onOpen
           <button type="button" className="ld-export" onClick={() => exportLeads(name, filtered)}><RiDownload2Line /> Export</button>
         </span>
       } />
-      <ModalBody>
+      <ModalBody className="ld-source-modal-body">
         <div className="ld-source-stats">
           <Stat tone="purple" icon={<RiUser3Line />} value={scoped.length} label="Total Leads" active={status === "All Statuses"} onClick={() => { setStatus("All Statuses"); setPage(1); }} />
           <Stat tone="green" icon={<RiCheckboxCircleLine />} value={converted} label="Converted" share={percent(converted, scoped.length)} active={status === "Converted"} onClick={() => { setStatus("Converted"); setPage(1); }} />

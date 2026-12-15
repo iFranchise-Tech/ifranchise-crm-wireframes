@@ -49,18 +49,26 @@ const reportNames = ["Overview", "Lead generation", "Lead assignment", "Sales pi
 
 const descriptions: Record<Section, string> = {
   Users: "Manage your people and the access they need.",
-  "Organization hierarchy": "See reporting lines, departments and teams at a glance.",
+  "Organization hierarchy": "",
   Roles: "Define responsibilities with clear permission boundaries.",
   "Report access": "Choose who can view each report and which reports they can export.",
   "Effective access": "See what a person can access, and why.",
   Departments: "Keep each department and its people together.",
-  Teams: "See reporting relationships across the company.",
+  Teams: "",
   Devices: "Review employee devices and their approval status.",
   "Audit history": "Trace account, role and device changes.",
 };
 
 const auditColumns = ["When", "Actor", "Action", "Record", "Before", "After", "Reason"] as const;
 type BoardColumn = { id: string; name: string; isRowHeader?: boolean };
+type ColumnFilterField = { id: string; label: string; options: { id: string; label: string }[] };
+
+function columnFilterOptions(label: string, values: string[]): { id: string; label: string }[] {
+  return [
+    { id: "__all", label: `All ${label.toLowerCase()}` },
+    ...Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b)).map(value => ({ id: value, label: value })),
+  ];
+}
 const userColumns: BoardColumn[] = [
   { id: "employee", name: "Employee", isRowHeader: true },
   { id: "role", name: "CRM role" },
@@ -404,17 +412,13 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   const [audit, setAudit] = useState(initialAudit);
   const [departments, setDepartments] = useState(initialDepartments);
   const [query, setQuery] = useState("");
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState("All statuses");
   const [employeeFilter, setEmployeeFilter] = useState("All employees");
   const [deptFilter, setDeptFilter] = useState("All departments");
   const [roleFilter, setRoleFilter] = useState("All roles");
   const [usersFiltersOpen, setUsersFiltersOpen] = useState(false);
   const [sectionFiltersOpen, setSectionFiltersOpen] = useState(false);
-  const [managerFilter, setManagerFilter] = useState("All managers");
-  const [deviceStatus, setDeviceStatus] = useState("All statuses");
-  const [deviceEmployee, setDeviceEmployee] = useState("All employees");
-  const [auditAction, setAuditAction] = useState("All actions");
-  const [auditActor, setAuditActor] = useState("Anyone");
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<User | null>(null);
   const [roleDetail, setRoleDetail] = useState<Role | null>(null);
@@ -430,7 +434,6 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const hierarchyFade = useScrollFade();
   const hierarchyDetailFade = useScrollFade();
-  const [hierarchyMode, setHierarchyMode] = useState<"Org Chart" | "List View">("Org Chart");
   const [showHierarchyOverview, setShowHierarchyOverview] = useState(false);
   const [hierarchyZoom, setHierarchyZoom] = useState(100);
   const [hierarchyFullscreen, setHierarchyFullscreen] = useState(false);
@@ -444,11 +447,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
     setEmployeeFilter("All employees");
     setDeptFilter("All departments");
     setRoleFilter("All roles");
-    setManagerFilter("All managers");
-    setDeviceStatus("All statuses");
-    setDeviceEmployee("All employees");
-    setAuditAction("All actions");
-    setAuditActor("Anyone");
+    setColumnFilters({});
     setError("");
   }, [section]);
 
@@ -478,7 +477,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
   useEffect(() => {
     const viewport = chartViewportRef.current;
-    if (!viewport || section !== "Organization hierarchy" || hierarchyMode !== "Org Chart") return;
+    if (!viewport || section !== "Organization hierarchy") return;
     const measure = () => {
       const width = Math.max(280, viewport.clientWidth - 48);
       setChartViewportWidth(current => current === width ? current : width);
@@ -487,7 +486,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [section, hierarchyMode, hierarchyFullscreen, selectedHierarchyId]);
+  }, [section, hierarchyFullscreen, selectedHierarchyId]);
 
   const roleName = (id: string) => roles.find(role => role.id === id)?.name || "Unassigned";
   const reportAccessTargets = reportAccessTargetType === "Designation"
@@ -646,41 +645,67 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
   const employeeOptions = [{ id: "All employees", label: "All employees" }, ...users.map(user => ({ id: user.id, label: user.name }))];
   const activeUsersFilterCount = Number(employeeFilter !== "All employees") + Number(filter !== "All statuses") + Number(deptFilter !== "All departments") + Number(roleFilter !== "All roles");
   const activeUser = users.find(user => user.id === selected) || users[0];
+  const selectedColumnFilter = (module: "Teams" | "Devices" | "Audit history", column: string) => columnFilters[`${module}:${column}`] ?? "__all";
+  const matchesColumnFilter = (module: "Teams" | "Devices" | "Audit history", column: string, value: string) => selectedColumnFilter(module, column) === "__all" || selectedColumnFilter(module, column) === value;
+  const activeSectionColumnFilterCount = Object.entries(columnFilters).filter(([key, value]) => key.startsWith(`${section}:`) && value !== "__all").length;
   const visibleDevices = devices.filter(device => {
     const employee = users.find(user => user.id === device.userId);
-    const text = `${device.name} ${device.model} ${device.id} ${device.os} ${device.app} ${employee?.name || ""}`.toLowerCase();
-    return text.includes(query.toLowerCase()) && (deviceStatus === "All statuses" || device.status === deviceStatus) && (deviceEmployee === "All employees" || device.userId === deviceEmployee);
+    const deviceLabel = `${device.name} · ${device.model} · ${device.id}`;
+    const employeeName = employee?.name || "Removed employee";
+    const software = `${device.os} · App ${device.app}`;
+    const text = `${deviceLabel} ${employeeName} ${software} ${device.synced} ${device.status}`.toLowerCase();
+    return text.includes(query.toLowerCase())
+      && matchesColumnFilter("Devices", "Device", deviceLabel)
+      && matchesColumnFilter("Devices", "Employee", employeeName)
+      && matchesColumnFilter("Devices", "Software", software)
+      && matchesColumnFilter("Devices", "Last sync", device.synced)
+      && matchesColumnFilter("Devices", "Status", device.status);
   });
   const visibleAudit = audit.filter(entry => {
     const text = `${entry.actor} ${entry.action} ${entry.target} ${entry.before} ${entry.after} ${entry.reason} ${entry.date}`.toLowerCase();
-    return text.includes(query.toLowerCase()) && (auditAction === "All actions" || entry.action === auditAction) && (auditActor === "Anyone" || entry.actor === auditActor);
+    return text.includes(query.toLowerCase())
+      && matchesColumnFilter("Audit history", "When", entry.date)
+      && matchesColumnFilter("Audit history", "Changed by", entry.actor)
+      && matchesColumnFilter("Audit history", "Action", entry.action)
+      && matchesColumnFilter("Audit history", "Record", entry.target)
+      && matchesColumnFilter("Audit history", "Before", entry.before || "—")
+      && matchesColumnFilter("Audit history", "After", entry.after || "—")
+      && matchesColumnFilter("Audit history", "Reason", entry.reason || "—");
   });
   const managerName = (id: string) => users.find(user => user.id === id)?.name || "";
   const visibleTeams = users.filter(user => {
     const manager = managerName(user.manager);
     const text = `${user.name} ${user.department} ${user.team} ${manager}`.toLowerCase();
-    const departmentOk = deptFilter === "All departments" || user.department === deptFilter;
-    const managerOk = managerFilter === "All managers" || (managerFilter === "none" ? !user.manager : user.manager === managerFilter);
-    return text.includes(query.toLowerCase()) && departmentOk && managerOk;
+    const employeeName = user.name;
+    const team = user.team || "—";
+    const reportingManager = manager || "—";
+    return text.includes(query.toLowerCase())
+      && matchesColumnFilter("Teams", "Employee", employeeName)
+      && matchesColumnFilter("Teams", "Department", user.department)
+      && matchesColumnFilter("Teams", "Team", team)
+      && matchesColumnFilter("Teams", "Reporting manager", reportingManager);
   });
-  const managerOptions = [
-    { id: "All managers", label: "All managers" },
-    { id: "none", label: "No reporting manager" },
-    ...users.filter(user => users.some(report => report.manager === user.id)).map(user => ({ id: user.id, label: user.name })),
-  ];
-  const hierarchyMatches = users.filter(user => {
-    const search = `${user.name} ${user.id} ${user.designation} ${user.department} ${user.team} ${roleName(user.roleId)}`.toLowerCase();
-    return (deptFilter === "All departments" || user.department === deptFilter) && search.includes(query.trim().toLowerCase());
-  });
-  const hierarchyIds = new Set(hierarchyMatches.map(user => user.id));
-  hierarchyMatches.forEach(user => {
-    let manager = users.find(person => person.id === user.manager);
-    while (manager && !hierarchyIds.has(manager.id)) {
-      hierarchyIds.add(manager.id);
-      manager = users.find(person => person.id === manager?.manager);
-    }
-  });
-  const hierarchyUsers = users.filter(user => hierarchyIds.has(user.id));
+  const sectionFilterFields: ColumnFilterField[] = section === "Teams" ? [
+    { id: "Employee", label: "Employee", options: columnFilterOptions("employees", users.map(user => user.name)) },
+    { id: "Department", label: "Department", options: columnFilterOptions("departments", users.map(user => user.department)) },
+    { id: "Team", label: "Team", options: columnFilterOptions("teams", users.map(user => user.team || "—")) },
+    { id: "Reporting manager", label: "Reporting manager", options: columnFilterOptions("reporting managers", users.map(user => managerName(user.manager) || "—")) },
+  ] : section === "Devices" ? [
+    { id: "Device", label: "Device", options: columnFilterOptions("devices", devices.map(device => `${device.name} · ${device.model} · ${device.id}`)) },
+    { id: "Employee", label: "Employee", options: columnFilterOptions("employees", devices.map(device => users.find(user => user.id === device.userId)?.name || "Removed employee")) },
+    { id: "Software", label: "Software", options: columnFilterOptions("software", devices.map(device => `${device.os} · App ${device.app}`)) },
+    { id: "Last sync", label: "Last sync", options: columnFilterOptions("last sync values", devices.map(device => device.synced)) },
+    { id: "Status", label: "Status", options: columnFilterOptions("statuses", devices.map(device => device.status)) },
+  ] : section === "Audit history" ? [
+    { id: "When", label: "When", options: columnFilterOptions("dates", audit.map(entry => entry.date)) },
+    { id: "Changed by", label: "Changed by", options: columnFilterOptions("people", audit.map(entry => entry.actor)) },
+    { id: "Action", label: "Action", options: columnFilterOptions("actions", audit.map(entry => entry.action)) },
+    { id: "Record", label: "Record", options: columnFilterOptions("records", audit.map(entry => entry.target)) },
+    { id: "Before", label: "Before", options: columnFilterOptions("values", audit.map(entry => entry.before || "—")) },
+    { id: "After", label: "After", options: columnFilterOptions("values", audit.map(entry => entry.after || "—")) },
+    { id: "Reason", label: "Reason", options: columnFilterOptions("reasons", audit.map(entry => entry.reason || "—")) },
+  ] : [];
+  const hierarchyUsers = users;
   const hierarchyRoots = hierarchyUsers.filter(user => !hierarchyUsers.some(manager => manager.id === user.manager));
   const hierarchyLayout = layoutOrganization(hierarchyUsers, hierarchyRoots, chartViewportWidth);
   const selectedHierarchyUser = selectedHierarchyId ? users.find(user => user.id === selectedHierarchyId) : undefined;
@@ -704,14 +729,13 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
     <DirectionProvider locale="en-US">
       <ReviewShell moduleName="Users & Roles" icon="users" subtitle="People, roles & access" overviewHref="/library/modules/roles?view=Users" title={section} navigation={nav} moduleDropdown>
         <div className="ur-board flex h-full min-h-0 flex-col gap-6 overflow-hidden p-6 font-sans text-text-primary">
-          {section !== "Effective access" && (
+          {!["Effective access", "Organization hierarchy", "Teams", "Devices", "Audit history"].includes(section) && (
             <div className="flex shrink-0 items-center justify-between gap-4">
               <div className="flex min-w-0 flex-col gap-1">
                 <h2 className="ur-title">{section}</h2>
                 <p className="ur-lead">{descriptions[section]}</p>
               </div>
               {section === "Users" && <div className="flex shrink-0 items-center gap-2"><span className="ur-filter-action"><IconButton icon={RiFilter3Line} aria-label="User filters" title="Filters" aria-expanded={usersFiltersOpen} className={cx(usersFiltersOpen && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setUsersFiltersOpen(true)} />{activeUsersFilterCount > 0 && <span className="ur-filter-count" aria-label={`${activeUsersFilterCount} active filters`}>{activeUsersFilterCount}</span>}</span><Button leadingIcon={RiAddLine} onClick={() => { setError(""); setEditUser(blankUser); }}>Add user</Button></div>}
-              {section === "Organization hierarchy" && <Button variant="secondary" leadingIcon={RiBarChartBoxLine} aria-expanded={showHierarchyOverview} aria-controls="hierarchy-overview" onClick={() => setShowHierarchyOverview(value => !value)}>Quick overview</Button>}
               {section === "Roles" && <Button leadingIcon={RiAddLine} onClick={() => setEditRole({ id: "", name: "", description: "", system: false, grants: [], restrictions: ["Historical records remain protected."], protectedView: false, protectedEdit: false })}>Create role</Button>}
               {section === "Report access" && isSuperAdmin && <Button leadingIcon={RiCheckboxCircleLine} onClick={saveReportAccess}>Save access</Button>}
               {section === "Devices" && <Button leadingIcon={RiAddLine} onClick={() => { setError(""); setDeviceForm(blankDevice(users[0]?.id || "")); }}>Register device</Button>}
@@ -768,59 +792,48 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
             <ModalFooter className="ur-filter-footer"><Button variant="secondary" onClick={() => { setEmployeeFilter("All employees"); setFilter("All statuses"); setDeptFilter("All departments"); setRoleFilter("All roles"); }}>Clear filters</Button><Button onClick={() => setUsersFiltersOpen(false)}>Done</Button></ModalFooter>
           </Modal>}
 
-          {["Organization hierarchy", "Teams", "Devices", "Audit history"].includes(section) && <ListFilterDrawer
+          {["Teams", "Devices", "Audit history"].includes(section) && <ListFilterDrawer
             isOpen={sectionFiltersOpen}
             onOpenChange={setSectionFiltersOpen}
             description={`Filter ${section.toLowerCase()} by the fields shown in the table.`}
             onClear={() => {
               setQuery("");
-              if (section === "Organization hierarchy" || section === "Teams") setDeptFilter("All departments");
-              if (section === "Teams") setManagerFilter("All managers");
-              if (section === "Devices") { setDeviceStatus("All statuses"); setDeviceEmployee("All employees"); }
-              if (section === "Audit history") { setAuditAction("All actions"); setAuditActor("Anyone"); }
+              setColumnFilters(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${section}:`))));
             }}
             onApply={() => setSectionFiltersOpen(false)}
-            resultCount={`${section === "Organization hierarchy" ? hierarchyUsers.length : section === "Teams" ? visibleTeams.length : section === "Devices" ? visibleDevices.length : visibleAudit.length} matching records`}
+            resultCount={`${section === "Teams" ? visibleTeams.length : section === "Devices" ? visibleDevices.length : visibleAudit.length} matching records`}
           >
-            <SearchField aria-label={`Search ${section}`} placeholder={section === "Organization hierarchy" ? "Employee or designation" : section === "Teams" ? "Name, department or manager" : section === "Devices" ? "Device, number or employee" : "Person, change or record"} value={query} onChange={setQuery} className="w-full sm:col-span-2" fieldClassName="ur-field" />
-            {(section === "Organization hierarchy" || section === "Teams") && <FilterSelect className="w-full" label="Department" value={deptFilter} onChange={setDeptFilter} options={[{ id: "All departments", label: "All departments" }, ...departments.map(department => ({ id: department.name, label: department.name }))]} />}
-            {section === "Teams" && <FilterSelect className="w-full" label="Reporting manager" value={managerFilter} onChange={setManagerFilter} options={managerOptions} />}
-            {section === "Devices" && <>
-              <FilterSelect className="w-full" label="Device status" value={deviceStatus} onChange={setDeviceStatus} options={["All statuses", "Pending approval", "Approved", "Revoked", "Deactivated"].map(status => ({ id: status, label: status }))} />
-              <FilterSelect className="w-full" label="Employee" value={deviceEmployee} onChange={setDeviceEmployee} options={[{ id: "All employees", label: "All employees" }, ...users.map(user => ({ id: user.id, label: user.name }))]} />
-            </>}
-            {section === "Audit history" && <>
-              <FilterSelect className="w-full" fit label="Change" value={auditAction} onChange={setAuditAction} options={[{ id: "All actions", label: "All changes" }, ...Array.from(new Set(audit.map(entry => entry.action))).map(action => ({ id: action, label: action }))]} />
-              <FilterSelect className="w-full" fit label="Changed by" value={auditActor} onChange={setAuditActor} options={[{ id: "Anyone", label: "Anyone" }, ...Array.from(new Set(audit.map(entry => entry.actor))).map(actor => ({ id: actor, label: actor }))]} />
-            </>}
+            <SearchField aria-label={`Search ${section}`} placeholder={section === "Teams" ? "Name, department or manager" : section === "Devices" ? "Device, number or employee" : "Person, change or record"} value={query} onChange={setQuery} className="w-full sm:col-span-2" fieldClassName="ur-field" />
+            {sectionFilterFields.map(field => <div key={field.id} className="ur-filter-field"><span className="text-body-2-medium text-text-primary">{field.label}</span><FilterSelect className="w-full" label={field.label} value={selectedColumnFilter(section as "Teams" | "Devices" | "Audit history", field.id)} options={field.options} onChange={value => setColumnFilters(current => ({ ...current, [`${section}:${field.id}`]: value }))} /></div>)}
           </ListFilterDrawer>}
 
           {section === "Organization hierarchy" && (
             <div className="flex min-h-0 flex-1 flex-col gap-4">
-              {showHierarchyOverview && <div id="hierarchy-overview" className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+              <div id="hierarchy-overview" hidden={!showHierarchyOverview} className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
                 {[
                   { label: "Total employees", value: users.length, icon: RiGroupLine, tone: "border-accent-100 bg-accent-50 text-accent-700" },
                   { label: "Departments", value: new Set(users.map(user => user.department)).size, icon: RiOrganizationChart, tone: "bg-status-lime-background text-status-lime-text" },
                   { label: "Managers", value: directManagerCount, icon: RiTeamLine, tone: "bg-status-blue-background text-status-blue-text" },
                   { label: "Team members", value: users.length - directManagerCount, icon: RiUserAddLine, tone: "bg-status-yellow-background text-status-yellow-text" },
                 ].map(item => <article key={item.label} className="flex items-center gap-3 rounded-2xl border border-border-button-default bg-background-primary-default p-4"><span className={cx("flex size-11 shrink-0 items-center justify-center rounded-xl border", item.tone)}><item.icon className="size-5" aria-hidden /></span><div><p className="text-title-2-medium text-text-primary">{item.value}</p><p className="text-caption-1-regular text-text-secondary">{item.label}</p></div></article>)}
-              </div>}
+              </div>
               <section className={cx("relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default", hierarchyFullscreen && "fixed inset-4 z-40 bg-background-full shadow-xl")}>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-background-primary-default p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deptFilter !== "All departments")} onPress={() => setSectionFiltersOpen(true)} />
-                    <div className="flex shrink-0 items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1">
-                      <IconButton aria-label="Org chart view" title="Org chart view" icon={RiOrganizationChart} className={cx(hierarchyMode === "Org Chart" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setHierarchyMode("Org Chart")} />
-                      <IconButton aria-label="List view" title="List view" icon={RiListCheck2} className={cx(hierarchyMode === "List View" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setHierarchyMode("List View")} />
+                  <h2 className="text-title-3-semibold text-text-primary">Organization hierarchy</h2>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="flex items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1">
+                      <IconButton aria-label="Zoom out" title="Zoom out" icon={RiZoomOutLine} disabled={hierarchyZoom <= 40} onClick={() => setHierarchyZoom(value => Math.max(40, value - 10))} />
+                      <span className="min-w-12 text-center text-caption-1-medium text-text-secondary">{hierarchyZoom}%</span>
+                      <IconButton aria-label="Zoom in" title="Zoom in" icon={RiZoomInLine} disabled={hierarchyZoom >= 130} onClick={() => setHierarchyZoom(value => Math.min(130, value + 10))} />
                     </div>
-                    {hierarchyMode === "Org Chart" && <div className="flex items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1"><IconButton aria-label="Zoom out" icon={RiZoomOutLine} disabled={hierarchyZoom <= 40} onClick={() => setHierarchyZoom(value => Math.max(40, value - 10))} /><span className="min-w-12 text-center text-caption-1-medium text-text-secondary">{hierarchyZoom}%</span><IconButton aria-label="Zoom in" icon={RiZoomInLine} disabled={hierarchyZoom >= 130} onClick={() => setHierarchyZoom(value => Math.min(130, value + 10))} /></div>}
-                    {hierarchyMode === "Org Chart" && <IconButton aria-label="Fit chart to screen" title="Fit chart to screen" icon={RiFocus3Line} onClick={fitHierarchyToScreen} />}
-                    {hierarchyMode === "Org Chart" && <IconButton aria-label={hierarchyFullscreen ? "Exit expanded chart" : "Expand chart"} icon={hierarchyFullscreen ? RiFullscreenExitLine : RiFullscreenLine} onClick={() => setHierarchyFullscreen(value => !value)} />}
+                    <IconButton aria-label="Fit chart to screen" title="Fit chart to screen" icon={RiFocus3Line} onClick={fitHierarchyToScreen} />
+                    <IconButton aria-label={hierarchyFullscreen ? "Exit expanded chart" : "Expand chart"} title={hierarchyFullscreen ? "Exit expanded chart" : "Expand chart"} icon={hierarchyFullscreen ? RiFullscreenExitLine : RiFullscreenLine} onClick={() => setHierarchyFullscreen(value => !value)} />
+                    <IconButton aria-label={showHierarchyOverview ? "Hide quick overview" : "Show quick overview"} title={showHierarchyOverview ? "Hide quick overview" : "Show quick overview"} icon={RiBarChartBoxLine} aria-expanded={showHierarchyOverview} aria-controls="hierarchy-overview" className={cx(showHierarchyOverview && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setShowHierarchyOverview(value => !value)} />
                   </div>
                 </div>
                 <div className={cx("grid min-h-0 flex-1 grid-cols-1", selectedHierarchyUser && "xl:grid-cols-[minmax(0,1fr)_22rem]")}>
                   <div className="relative min-h-0 min-w-0">
-                    {hierarchyMode === "Org Chart" ? <div ref={chartViewportRef} className="ur-org-viewport h-full overflow-auto p-6" onScroll={hierarchyFade.onScroll}>
+                    <div ref={chartViewportRef} className="ur-org-viewport h-full overflow-auto p-6" onScroll={hierarchyFade.onScroll}>
                       {hierarchyRoots.length ? <div className="ur-org-chart" style={{ width: hierarchyLayout.width, height: hierarchyLayout.height, zoom: hierarchyZoom / 100 }}>
                         <svg className="ur-org-connectors" width={hierarchyLayout.width} height={hierarchyLayout.height} aria-hidden="true">
                           {hierarchyLayout.links.map((link, index) => {
@@ -832,12 +845,7 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                         </svg>
                         {hierarchyLayout.nodes.map(node => <div key={node.user.id} className="ur-org-positioned-node" style={{ left: node.x, top: node.y }}><HierarchyNode user={node.user} roleName={roleName} selectedId={selectedHierarchyId} onSelect={person => setSelectedHierarchyId(person.id)} /></div>)}
                       </div> : <EmptyNote title="No employees found" detail="Try another name or department filter." onClear={() => { setQuery(""); setDeptFilter("All departments"); }} />}
-                    </div> : <div className="h-full overflow-auto" onScroll={hierarchyFade.onScroll}>
-                      <Table className="ur-people" aria-label="Employee hierarchy list" onRowAction={key => setSelectedHierarchyId(String(key))}>
-                        <TableHeader columns={reportColumns}>{(column: BoardColumn) => <TableColumn isRowHeader={column.isRowHeader}>{column.name}</TableColumn>}</TableHeader>
-                        <TableBody items={hierarchyUsers}>{user => <TableRow columns={reportColumns} className={rowClass}>{(column: BoardColumn) => <TableCell>{column.id === "employee" && <Person name={user.name} meta={user.id} detail={user.designation} />}{column.id === "department" && user.department}{column.id === "team" && (user.team || "—")}{column.id === "manager" && (managerName(user.manager) || "—")}{column.id === "manage" && <LinkButton onClick={event => { event.stopPropagation(); setError(""); setEditUser(user); }}>Edit</LinkButton>}</TableCell>}</TableRow>}</TableBody>
-                      </Table>
-                    </div>}
+                    </div>
                     <ScrollFade progress={hierarchyFade.progress} surfaceClassName="from-background-secondary-default" />
                   </div>
                   {selectedHierarchyUser && <aside className="ur-org-detail relative border-t border-separator-border bg-background-primary-default p-5 xl:border-s xl:border-t-0" onScroll={hierarchyDetailFade.onScroll}>
@@ -980,7 +988,10 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
           {section === "Teams" && (
             <Panel scroll>
-              <Toolbar><ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deptFilter !== "All departments") + Number(managerFilter !== "All managers")} onPress={() => setSectionFiltersOpen(true)} /></Toolbar>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border p-3">
+                <h2 className="text-title-3-semibold text-text-primary">Teams</h2>
+                <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + activeSectionColumnFilterCount} onPress={() => setSectionFiltersOpen(true)} />
+              </div>
               <TableScroll>
                 <Table className="ur-people" aria-label="Reporting relationships">
                   <TableHeader columns={reportColumns}>
@@ -1002,14 +1013,17 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
                     )}
                   </TableBody>
                 </Table>
-                {!visibleTeams.length && <EmptyNote title="No people found" detail="Try another name, department or reporting manager." onClear={() => { setQuery(""); setDeptFilter("All departments"); setManagerFilter("All managers"); }} />}
+                {!visibleTeams.length && <EmptyNote title="No people found" detail="Try another name, department or reporting manager." onClear={() => { setQuery(""); setColumnFilters(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith("Teams:")))); }} />}
               </TableScroll>
             </Panel>
           )}
 
           {section === "Devices" && (
             <Panel scroll>
-              <Toolbar><ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(deviceStatus !== "All statuses") + Number(deviceEmployee !== "All employees")} onPress={() => setSectionFiltersOpen(true)} /></Toolbar>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border p-3">
+                <div className="min-w-0"><h2 className="text-title-3-semibold text-text-primary">Devices</h2><p className="text-caption-1-regular text-text-secondary">{descriptions.Devices}</p></div>
+                <div className="ms-auto flex items-center gap-2"><ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + activeSectionColumnFilterCount} onPress={() => setSectionFiltersOpen(true)} /><Button size="small" leadingIcon={RiAddLine} onClick={() => { setError(""); setDeviceForm(blankDevice(users[0]?.id || "")); }}>Register device</Button></div>
+              </div>
               <p className="shrink-0 border-b border-separator-border px-4 py-3 text-caption-1-regular text-text-tertiary">Only approved devices are eligible for access. Account status and assigned permissions still apply.</p>
               <TableScroll>
               <Table aria-label="Devices" onRowAction={key => setDeviceDetail(devices.find(device => device.id === String(key)) || null)}>
@@ -1049,13 +1063,14 @@ export function UsersRolesWorkspace({ view = "Users" }: { view?: string }) {
 
           {section === "Audit history" && (
             <Panel scroll>
-              <Toolbar>
-                <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + Number(auditAction !== "All actions") + Number(auditActor !== "Anyone")} onPress={() => setSectionFiltersOpen(true)} />
-                <span className="ms-auto flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border p-3">
+                <div className="min-w-0"><h2 className="text-title-3-semibold text-text-primary">Audit history</h2><p className="text-caption-1-regular text-text-secondary">{descriptions["Audit history"]}</p></div>
+                <span className="ms-auto flex shrink-0 items-center gap-2">
+                  <ListFilterButton isOpen={sectionFiltersOpen} activeCount={Number(Boolean(query.trim())) + activeSectionColumnFilterCount} onPress={() => setSectionFiltersOpen(true)} />
                   <Button variant="secondary" size="small" leadingIcon={RiFileExcel2Line} onClick={() => exportExcel(visibleAudit)}>Excel</Button>
                   <Button variant="secondary" size="small" leadingIcon={RiFilePdf2Line} onClick={() => exportPdf(visibleAudit)}>PDF</Button>
                 </span>
-              </Toolbar>
+              </div>
               <TableScroll>
               <Table aria-label="Audit history">
                 <TableHeader columns={auditColumnDefs}>

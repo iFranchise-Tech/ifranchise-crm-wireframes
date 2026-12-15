@@ -1,57 +1,35 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { securityDataProvider } from "../config/provider";
-import { createSecurityRepository } from "../repositories/factory";
-import { makeAuditEntry, validateRecord } from "../services/security-service";
-import type { DataSection, SecurityDataset, SecurityProfile, SecurityRecord } from "../types";
+import { getSecurityWorkspace } from "../api/security-api";
+import { securityGroups } from "../data";
+import type { SecurityDataset, SecurityOverview, SecuritySection } from "../types";
 
-const emptyDataset = {} as SecurityDataset;
+const dataSections = securityGroups.flatMap(group => group.sections.filter((section): section is Exclude<SecuritySection, "Overview"> => section !== "Overview"));
+const emptyDataset = Object.fromEntries(dataSections.map(section => [section, []])) as unknown as SecurityDataset;
 
-export function useSecurityData(actor: SecurityProfile) {
-  const repository = useMemo(() => createSecurityRepository(), []);
+export function useSecurityData() {
   const [records, setRecords] = useState<SecurityDataset>(emptyDataset);
+  const [overview, setOverview] = useState<SecurityOverview | null>(null);
+  const [allowedSections, setAllowedSections] = useState<SecuritySection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {
     setLoading(true);
-    try { setRecords(await repository.load()); setError(""); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load security records."); }
-    finally { setLoading(false); }
-  }, [repository]);
-
+    try {
+      const response = await getSecurityWorkspace();
+      setRecords(response.records);
+      setOverview(response.overview);
+      setAllowedSections(["Overview", ...response.allowedSections]);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load security data.");
+    } finally { setLoading(false); }
+  }, []);
   useEffect(() => { void refresh(); }, [refresh]);
-
-  const create = useCallback(async (section: DataSection, record: SecurityRecord, action = "Created") => {
-    const errors = validateRecord(section, record);
-    if (errors.length) throw new Error(errors.join(" "));
-    const saved = await repository.create(section, record, makeAuditEntry(actor, section, record.id || section, action, undefined, record));
-    setRecords(await repository.load());
-    return saved;
-  }, [actor, repository]);
-
-  const update = useCallback(async (section: DataSection, id: string, changes: Partial<SecurityRecord>, action = "Updated") => {
-    const before = records[section]?.find(row => row.id === id);
-    const after = before ? { ...before, ...changes, id } as SecurityRecord : undefined;
-    const errors = validateRecord(section, after ?? changes);
-    if (errors.length) throw new Error(errors.join(" "));
-    const updated = await repository.update(section, id, changes, makeAuditEntry(actor, section, id, action, before, after));
-    setRecords(await repository.load());
-    return updated;
-  }, [actor, records, repository]);
-
-  const remove = useCallback(async (section: DataSection, id: string) => {
-    const before = records[section]?.find(row => row.id === id);
-    await repository.remove(section, id, makeAuditEntry(actor, section, id, "Deleted", before));
-    setRecords(await repository.load());
-  }, [actor, records, repository]);
-
-  const log = useCallback(async (section: DataSection, id: string, action: string, outcome: "Succeeded" | "Rejected" = "Succeeded") => {
-    await repository.appendAudit({ ...makeAuditEntry(actor, section, id, action), outcome });
-    setRecords(await repository.load());
-  }, [actor, repository]);
-
-  const reset = useCallback(async () => { setRecords(await repository.reset()); setError(""); }, [repository]);
-
-  return { records, loading, error, refresh, create, update, remove, log, reset, provider: securityDataProvider };
+  const visibleGroups = useMemo(() => {
+    if (!overview && error) return securityGroups;
+    return securityGroups.map(group => ({ ...group, sections: group.sections.filter(section => allowedSections.includes(section)) })).filter(group => group.sections.length > 0);
+  }, [allowedSections, error, overview]);
+  return { records, overview, allowedSections, visibleGroups, loading, error, refresh };
 }

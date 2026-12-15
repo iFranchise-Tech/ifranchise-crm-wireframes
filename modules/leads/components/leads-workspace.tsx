@@ -964,7 +964,7 @@ export function LeadsWorkspace({ view = "Enquiries", enquiryId, leadUid }: { vie
             <div className="ld-record-layout">
 
             <div className={cx("ld-record-content relative", section === "Activity" && "ld-scroll-fit")}>
-            <div className={cx("ld-scroll", section === "Activity" && "ld-activity-scroll")} onScroll={section === "Activity" ? activityScrollFade.onScroll : undefined}>
+            <div className={cx("ld-scroll", section === "Activity" && "ld-activity-scroll", section === "Sources" && "ld-source-scroll")} onScroll={section === "Activity" ? activityScrollFade.onScroll : undefined}>
               {enquiryView && (
                 <Table size="sm" key={`${role.id}:${columnScope}:${visibleColumnIds.join(",")}`} aria-label="Enquiries" onRowAction={key => { const enquiry = scopedEnquiries.find(item => item.id === String(key)); if (enquiry) openLead(enquiry); }}>
                   <TableHeader columns={tableColumns}>

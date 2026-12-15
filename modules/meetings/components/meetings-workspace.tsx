@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiCalendarLine, RiCheckLine, RiDeleteBinLine, RiFilter3Line, RiInboxUnarchiveLine, RiMailLine, RiMailUnreadLine, RiNotification3Line, RiSettings3Line, RiStarFill, RiStarLine } from "@remixicon/react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { RiAddLine, RiArchiveLine, RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiCalendarLine, RiCheckLine, RiDeleteBinLine, RiInboxUnarchiveLine, RiMailLine, RiMailUnreadLine, RiNotification3Line, RiSettings3Line, RiStarFill, RiStarLine } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { useDeleteConfirmation } from "@/components/base/modal/use-delete-confirmation";
 import { IconButton } from "@/components/base/buttons/icon-button";
@@ -13,7 +14,6 @@ import { DirectionProvider } from "@/components/foundations/direction/direction"
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { saveActiveCrmRole } from "@/modules/screen-library/lib/table-columns";
-import { AdvancedLeadFilters } from "@/modules/leads/components/advanced-lead-filters";
 import { cx } from "@/utils/cx";
 import { canViewRecord, displayTime, followUpStatus, istParts, meetingProfiles, reminderIsCurrent, updateReminderSettings } from "../records";
 import { updateMeetings, useMeetingProfile, useMeetings } from "../store";
@@ -27,11 +27,11 @@ import "@/modules/leads/components/leads.css";
 import "./meetings.css";
 
 type View = "Meetings" | "Notifications" | "Settings";
-const statusOptions = ["Pending sync", "Scheduled", "Rescheduled", "Awaiting MOM", "MOM submitted", "Postponed", "Customer did not attend", "Internal participant did not attend", "Pending", "Completed", "Overdue", "Cancelled"];
-export function MeetingsWorkspace() {
+export function MeetingsWorkspace({ initialView = "Meetings", meetingId, followUpId }: { initialView?: string; meetingId?: string; followUpId?: string }) {
+  const router = useRouter();
   const { requestDelete, confirmationDialog } = useDeleteConfirmation();
   const { state, now, error, ready } = useMeetings(); const [profile, setProfile] = useMeetingProfile();
-  const [view, setView] = useState<View>("Meetings");
+  const [view, setView] = useState<View>(initialView === "Notifications" || initialView === "Settings" ? initialView : "Meetings");
   const [sectionsOpen, setSectionsOpen] = useState(true);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date(2000, 0, 1));
   const [calendarMode, setCalendarMode] = useState<"week" | "month">("month");
@@ -39,27 +39,18 @@ export function MeetingsWorkspace() {
   const selectCalendarDate = (date: string) => { setSelectedDate(date); const parsed = new Date(`${date}T12:00:00`); setCalendarMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1)); };
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>("All");
   const [selectedNotificationId, setSelectedNotificationId] = useState<string | null>(null);
-  const [status, setStatus] = useState("all"); const [owner, setOwner] = useState("all"); const [category, setCategory] = useState("all");
-  const [advanced, setAdvanced] = useState(false);
   const [create, setCreate] = useState<"meeting" | "follow-up" | null>(null); const [meetingInitialDate, setMeetingInitialDate] = useState(""); const [meetingInitialTime, setMeetingInitialTime] = useState(""); const [detail, setDetail] = useState<{ kind: "meeting" | "follow-up"; id: string; action?: ActionMode | "minutes" | "follow-up" } | null>(null);
   const [openMeetingMenuId, setOpenMeetingMenuId] = useState<string | null>(null);
   const [notice, setNotice] = useState(""); const fade = useScrollFade();
+  const appliedRouteKey = useRef("");
   const activityView = view === "Meetings";
-  const scope = "meetings";
   useEffect(() => { if (ready && now > 0 && calendarMonth.getFullYear() === 2000) { const date = new Date(now); setCalendarMonth(new Date(date.getFullYear(), date.getMonth(), 1)); setSelectedDate(istParts(date.toISOString()).date); } }, [ready, now, calendarMonth]);
   useEffect(() => { setSelectedNotificationId(null); }, [view]);
+  useEffect(() => { setView(initialView === "Notifications" || initialView === "Settings" ? initialView : "Meetings"); }, [initialView]);
   const recordFor = (id: string) => state.records.find(record => record.id === id);
   const entries: (Meeting | FollowUp)[] = [...state.meetings, ...state.followUps].filter(item => canViewRecord(profile, recordFor(item.recordId)));
-  const statusFor = (item: Meeting | FollowUp) => "dueAt" in item ? followUpStatus(item, now) : item.status;
   const dateFor = (item: Meeting | FollowUp) => "dueAt" in item ? item.dueAt : item.startAt;
-  const valueFor = (item: Meeting | FollowUp, field: string) => {
-    const record = recordFor(item.recordId);
-    return field === "title" ? item.title : field === "id" ? item.id : field === "customer" ? record?.name ?? "" : field === "brand" ? record?.brand ?? "" : field === "owner" ? item.assignedTo : field === "due" ? istParts(dateFor(item)).date : field === "status" ? statusFor(item) : field === "category" ? "priority" in item ? item.priority : item.category : field === "source" ? "source" in item ? item.source?.type ?? "Direct follow-up" : "format" in item ? item.format : "Direct follow-up" : "";
-  };
-  const basic = entries.filter(item => (status === "all" || statusFor(item) === status) && (owner === "all" || item.assignedTo === owner) && (category === "all" || valueFor(item, "category") === category));
-  const filtered = basic.sort((a, b) => Date.parse(dateFor(a)) - Date.parse(dateFor(b)));
-  const meetingFilterCount = Number(status !== "all") + Number(owner !== "all") + Number(category !== "all");
-  const meetingContextFilters = <div className="flex flex-col gap-4"><Select label="Status" aria-label="Filter meetings and follow-ups by status" selectedKey={status} onSelectionChange={key => setStatus(String(key))}><SelectItem id="all">All statuses</SelectItem>{statusOptions.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select><Select label="Assignee" aria-label="Filter meetings and follow-ups by assignee" selectedKey={owner} onSelectionChange={key => setOwner(String(key))}><SelectItem id="all">All assignees</SelectItem>{[...new Set(entries.map(item => item.assignedTo))].map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select><Select label="Type or priority" aria-label="Filter meetings by type or follow-up by priority" selectedKey={category} onSelectionChange={key => setCategory(String(key))}><SelectItem id="all">All types</SelectItem>{["Manager meeting", "Brand meeting", "Follow-up meeting"].map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}{["High", "Medium", "Low"].map(value => <SelectItem key={value} id={value}>{value} priority</SelectItem>)}</Select></div>;
+  const filtered = entries.sort((a, b) => Date.parse(dateFor(a)) - Date.parse(dateFor(b)));
   const notifications = state.notifications.filter(item => !item.deletedBy?.includes(profile.id) && canViewRecord(profile, recordFor(item.recordId)) && reminderIsCurrent(state, item.id)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const inboxNotifications = notifications.filter(item => !item.archivedBy?.includes(profile.id));
   const unread = inboxNotifications.filter(item => !item.readBy.includes(profile.id)).length;
@@ -71,7 +62,28 @@ export function MeetingsWorkspace() {
     setCalendarMonth(new Date(next.getFullYear(), next.getMonth(), 1));
     setSelectedDate(key);
   }
-  function changeView(next: View) { setView(next); setStatus("all"); setOwner("all"); setCategory("all"); setAdvanced(false); setNotice(""); }
+  function changeView(next: View) { setView(next); setNotice(""); router.push(`/library/modules/meetings?view=${encodeURIComponent(next)}`, { scroll: false }); }
+  function openDetail(kind: "meeting" | "follow-up", id: string, action?: ActionMode | "minutes" | "follow-up") {
+    setView("Meetings");
+    setDetail({ kind, id, action });
+    const param = kind === "meeting" ? "meeting" : "followUp";
+    const actionParam = action ? `&action=${encodeURIComponent(action)}` : "";
+    router.push(`/library/modules/meetings?view=Meetings&${param}=${encodeURIComponent(id)}${actionParam}`, { scroll: false });
+  }
+  function closeDetail() { setDetail(null); router.replace(`/library/modules/meetings?view=${encodeURIComponent(view)}`, { scroll: false }); }
+  useEffect(() => {
+    if (!ready) return;
+    const routeKey = `${initialView}:${meetingId ?? ""}:${followUpId ?? ""}`;
+    if (routeKey === appliedRouteKey.current) return;
+    appliedRouteKey.current = routeKey;
+    if (meetingId) {
+      if (state.meetings.some(item => item.id === meetingId)) { setView("Meetings"); setDetail({ kind: "meeting", id: meetingId }); }
+      else setDetail(null);
+    } else if (followUpId) {
+      if (state.followUps.some(item => item.id === followUpId)) { setView("Meetings"); setDetail({ kind: "follow-up", id: followUpId }); }
+      else setDetail(null);
+    } else setDetail(null);
+  }, [ready, initialView, meetingId, followUpId, state.meetings, state.followUps]);
   function focusNotifications() { changeView("Notifications"); }
   function markRead(id?: string) { try { updateMeetings(current => ({ ...current, notifications: current.notifications.map(item => (!id || item.id === id) && !item.deletedBy?.includes(profile.id) && (id || !item.archivedBy?.includes(profile.id)) && canViewRecord(profile, current.records.find(record => record.id === item.recordId)) ? { ...item, readBy: [...new Set([...item.readBy, profile.id])] } : item) })); } catch (failure) { setNotice((failure as Error).message); } }
   function markNotificationsRead(ids: string[]) { try { const selectedIds = new Set(ids); updateMeetings(current => ({ ...current, notifications: current.notifications.map(item => selectedIds.has(item.id) ? { ...item, readBy: [...new Set([...item.readBy, profile.id])] } : item) })); } catch (failure) { setNotice((failure as Error).message); } }
@@ -108,7 +120,6 @@ export function MeetingsWorkspace() {
             <IconButton icon={RiArrowLeftSLine} aria-label={calendarMode === "month" ? "Previous month" : "Previous week"} disabled={!ready} onClick={() => calendarMode === "month" ? shiftMonth(-1) : selectCalendarDate(addCalendarDays(selectedDate, -7))} />
             <h2 className="mf-calendar-title">{calendarMode === "month" ? calendarMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" }) : formatWeekTitle(selectedDate)}</h2>
             <IconButton icon={RiArrowRightSLine} aria-label={calendarMode === "month" ? "Next month" : "Next week"} disabled={!ready} onClick={() => calendarMode === "month" ? shiftMonth(1) : selectCalendarDate(addCalendarDays(selectedDate, 7))} />
-            <span className="relative"><IconButton icon={RiFilter3Line} aria-label={meetingFilterCount ? `Meeting and follow-up filters, ${meetingFilterCount} active` : "Meeting and follow-up filters"} title="Filters" aria-expanded={advanced} className={cx("mf-tool", advanced && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setAdvanced(true)} />{meetingFilterCount > 0 && <span className="mf-filter-count" aria-hidden="true">{meetingFilterCount}</span>}</span>
           </div>
           <div className="mf-meeting-toolbar-right">
             <div className="mf-calendar-mode" role="group" aria-label="Calendar view">
@@ -127,19 +138,18 @@ export function MeetingsWorkspace() {
           selectedDate={selectedDate}
           now={now}
           activityLabel="meeting"
-          onSelect={(kind, id) => setDetail({ kind, id })}
+          onSelect={openDetail}
           onSelectDate={selectCalendarDate}
           onAddForDate={date => { setMeetingInitialDate(date); setMeetingInitialTime(""); setCreate("meeting"); }}
           onAddAtTime={(date, time) => { selectCalendarDate(date); setMeetingInitialDate(date); setMeetingInitialTime(time); setCreate("meeting"); }}
         /> : <p className="mf-calendar-empty">Loading calendar…</p>}
-        {advanced && <AdvancedLeadFilters key={`calendar:${profile.id}`} fields={[]} scope={scope} userId={profile.id} title="Filter meetings and follow-ups" description="Narrow your calendar with a few useful filters." recordLabel="activities" resultCount={filtered.length} activeFilterCount={meetingFilterCount} initialFilters={null} contextFilters={meetingContextFilters} simpleFiltersOnly countFor={() => basic.length} onApply={() => setAdvanced(false)} onClear={() => { setStatus("all"); setOwner("all"); setCategory("all"); }} onClose={() => setAdvanced(false)} />}
       </section>}
       {view === "Notifications" && <MeetingsNotifications notifications={visibleNotifications} selected={selectedNotification} unread={unread} now={now} filter={notificationFilter} onFilter={value => { setNotificationFilter(value); setSelectedNotificationId(null); }} profile={profile} state={state} onSelect={item => { setSelectedNotificationId(item.id); if (!item.readBy.includes(profile.id)) markRead(item.id); }} onSetRead={setNotificationRead} onMarkManyRead={markNotificationsRead} onUpdate={updateNotification} onDeleteMany={deleteNotifications} />}
       {view === "Settings" && (profile.admin ? <ReminderSettingsPanel state={state} profile={profile} /> : <section className="rounded-3xl border border-border-button-default bg-background-primary-default p-6"><h2 className="text-title-3-semibold text-text-primary">Settings</h2><p className="mt-2 text-body-regular text-text-secondary">Settings can be managed by an administrator.</p></section>)}
     </div><ScrollFade progress={fade.progress} surfaceClassName="from-background-primary-default" /></div>
-    {create === "follow-up" && <FollowUpForm state={state} profile={profile} initialDate={meetingInitialDate} initialTime={meetingInitialTime} onClose={() => setCreate(null)} onSaved={id => setDetail({ kind: "follow-up", id })} />}
-    {create === "meeting" && <MeetingForm state={state} profile={profile} initialDate={meetingInitialDate} initialTime={meetingInitialTime} onClose={() => setCreate(null)} onSaved={id => setDetail({ kind: "meeting", id })} />}
-    {detail && !create && <EntityDetail key={`${detail.kind}:${detail.id}:${detail.action ?? "view"}`} {...detail} initialMode={detail.action ?? null} state={state} profile={profile} now={now} onClose={() => setDetail(null)} />}
+    {create === "follow-up" && <FollowUpForm state={state} profile={profile} initialDate={meetingInitialDate} initialTime={meetingInitialTime} onClose={() => setCreate(null)} onSaved={id => openDetail("follow-up", id)} />}
+    {create === "meeting" && <MeetingForm state={state} profile={profile} initialDate={meetingInitialDate} initialTime={meetingInitialTime} onClose={() => setCreate(null)} onSaved={id => openDetail("meeting", id)} />}
+    {detail && !create && <EntityDetail key={`${detail.kind}:${detail.id}:${detail.action ?? "view"}`} {...detail} initialMode={detail.action ?? null} state={state} profile={profile} now={now} onClose={closeDetail} />}
     {confirmationDialog}
   </ReviewShell></DirectionProvider>;
 }

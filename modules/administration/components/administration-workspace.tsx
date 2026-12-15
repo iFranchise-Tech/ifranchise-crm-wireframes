@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiCheckLine, RiDeleteBinLine, RiFilter3Line, RiFocus3Line, RiFullscreenExitLine, RiFullscreenLine, RiListCheck2, RiMore2Line, RiOrganizationChart, RiPencilLine, RiRefreshLine, RiSettings3Line, RiUserFollowLine, RiUserForbidLine, RiZoomInLine, RiZoomOutLine } from "@remixicon/react";
+import { RiAddLine, RiArrowDownSLine, RiCheckLine, RiDeleteBinLine, RiFilter3Line, RiMore2Line, RiPencilLine, RiSettings3Line, RiUserFollowLine, RiUserForbidLine } from "@remixicon/react";
 import { ReviewShell } from "@/modules/screen-library/components/review-shell";
 import { DirectionProvider } from "@/components/foundations/direction/direction";
 import { Button } from "@/components/base/buttons/button";
 import { IconButton } from "@/components/base/buttons/icon-button";
-import { Avatar } from "@/components/base/avatar/avatar";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown, DropdownItem, DropdownPopover, DropdownTrigger } from "@/components/base/dropdown/dropdown";
@@ -23,135 +21,13 @@ import { ColumnOptions } from "@/components/base/table/column-options";
 import { cx } from "@/utils/cx";
 import { downloadXlsx } from "@/modules/shared/xlsx-export";
 import { ListFilterButton, ListFilterDrawer } from "@/modules/shared/components/list-filter-drawer";
-import { initialUsers, initialRoles } from "@/modules/users-roles/data";
-import type { User } from "@/modules/users-roles/types";
 import "./administration.css";
 
-type Key = "Overview" | "Users & Accounts" | "Roles & Permissions" | "Departments & Hierarchy" | "Brand Administration" | "Franchise Models & Pricing" | "System Configuration" | "Integrations" | "Infrastructure & Database" | "Security & Devices" | "Backup & Recovery" | "Versions & Deployments" | "Audit Logs";
+type Key = "Users & Accounts" | "Roles & Permissions" | "Brand Administration" | "Franchise Models & Pricing" | "System Configuration" | "Integrations" | "Infrastructure & Database" | "Security & Devices" | "Backup & Recovery" | "Versions & Deployments" | "Audit Logs";
 type RecordRow = { id: string; [key: string]: string };
 type Column = { id: string; name: string; isRowHeader?: boolean };
 type Screen = { description: string; columns: Column[]; fields: string[]; access: string[]; add?: string; supportsDeactivate?: boolean };
 type PageFilter = { field: string; label: string; allLabel: string };
-
-const orgCardWidth = 272;
-const orgCardHeight = 84;
-const orgHorizontalGap = 28;
-const orgLevelGap = 64;
-const orgPadding = 36;
-
-type OrgNode = { user: User; x: number; y: number; subtreeWidth: number; children: OrgNode[] };
-type OrgLink = { parentX: number; parentY: number; childXs: number[]; childY: number };
-
-function layoutDepartmentOrganization(users: User[], viewportWidth: number) {
-  const childrenByManager = new Map<string, User[]>();
-  users.forEach(user => {
-    if (!user.manager) return;
-    const children = childrenByManager.get(user.manager) ?? [];
-    children.push(user);
-    childrenByManager.set(user.manager, children);
-  });
-  const roots = users.filter(user => !users.some(person => person.id === user.manager));
-  const makeNode = (user: User, ancestors = new Set<string>()): OrgNode => {
-    const nextAncestors = new Set(ancestors);
-    nextAncestors.add(user.id);
-    const children = (childrenByManager.get(user.id) ?? []).filter(child => !nextAncestors.has(child.id)).map(child => makeNode(child, nextAncestors));
-    const childrenWidth = children.reduce((sum, child) => sum + child.subtreeWidth, 0) + Math.max(0, children.length - 1) * orgHorizontalGap;
-    return { user, x: 0, y: 0, subtreeWidth: Math.max(orgCardWidth, childrenWidth), children };
-  };
-  const trees = roots.map(root => makeNode(root));
-  const forestWidth = trees.reduce((sum, node) => sum + node.subtreeWidth, 0) + Math.max(0, trees.length - 1) * orgHorizontalGap * 2;
-  const width = Math.max(viewportWidth, forestWidth + orgPadding * 2);
-  const nodes: OrgNode[] = [];
-  const links: OrgLink[] = [];
-  let maxDepth = 0;
-  const place = (node: OrgNode, left: number, depth: number) => {
-    node.x = left + (node.subtreeWidth - orgCardWidth) / 2;
-    node.y = orgPadding + depth * (orgCardHeight + orgLevelGap);
-    nodes.push(node);
-    maxDepth = Math.max(maxDepth, depth);
-    if (!node.children.length) return;
-    const groupWidth = node.children.reduce((sum, child) => sum + child.subtreeWidth, 0) + (node.children.length - 1) * orgHorizontalGap;
-    let childLeft = left + (node.subtreeWidth - groupWidth) / 2;
-    const childXs: number[] = [];
-    node.children.forEach(child => {
-      place(child, childLeft, depth + 1);
-      childXs.push(child.x + orgCardWidth / 2);
-      childLeft += child.subtreeWidth + orgHorizontalGap;
-    });
-    links.push({ parentX: node.x + orgCardWidth / 2, parentY: node.y + orgCardHeight, childXs, childY: node.y + orgCardHeight + orgLevelGap });
-  };
-  let rootLeft = (width - forestWidth) / 2;
-  trees.forEach(root => {
-    place(root, rootLeft, 0);
-    rootLeft += root.subtreeWidth + orgHorizontalGap * 2;
-  });
-  const height = Math.max(orgCardHeight + orgPadding * 2, orgPadding * 2 + (maxDepth + 1) * orgCardHeight + maxDepth * orgLevelGap);
-  return { width, height, nodes, links };
-}
-
-function DepartmentOrganizationChart() {
-  const [mode, setMode] = useState<"Org Chart" | "List View">("Org Chart");
-  const [zoom, setZoom] = useState(100);
-  const [fullscreen, setFullscreen] = useState(false);
-  const userById = new Map(initialUsers.map(user => [user.id, user]));
-  const layout = layoutDepartmentOrganization(initialUsers, 960);
-  const roleName = (roleId: string) => initialRoles.find(role => role.id === roleId)?.name || "Team member";
-  const listColumns: Column[] = [{ id: "Employee", name: "Employee" }, { id: "Department", name: "Department" }, { id: "Team", name: "Team" }, { id: "Manager", name: "Reports to" }, { id: "Designation", name: "Designation" }];
-
-  return <section className={cx("admin-org-panel relative flex min-h-[30rem] shrink-0 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-secondary-default", fullscreen && "fixed inset-4 z-40 bg-background-full shadow-xl")}>
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-background-primary-default p-3">
-      <div><h3 className="text-body-2-medium text-text-primary">Organization hierarchy</h3><p className="text-caption-1-regular text-text-secondary">{initialUsers.length} employees · reporting lines, departments and teams · mouse wheel to zoom</p></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1">
-          <IconButton aria-label="Org chart view" title="Org chart view" icon={RiOrganizationChart} className={cx(mode === "Org Chart" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setMode("Org Chart")} />
-          <IconButton aria-label="List view" title="List view" icon={RiListCheck2} className={cx(mode === "List View" && "border-accent-600 bg-accent-50 text-accent-700")} onClick={() => setMode("List View")} />
-        </div>
-        {mode === "Org Chart" && <div className="flex items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1"><IconButton aria-label="Zoom out" title="Zoom out" icon={RiZoomOutLine} disabled={zoom <= 50} onClick={() => setZoom(value => Math.max(50, value - 10))} /><span className="min-w-12 text-center text-caption-1-medium text-text-secondary">{zoom}%</span><IconButton aria-label="Zoom in" title="Zoom in" icon={RiZoomInLine} disabled={zoom >= 130} onClick={() => setZoom(value => Math.min(130, value + 10))} /></div>}
-        {mode === "Org Chart" && <IconButton aria-label="Fit chart to screen" title="Fit chart to screen" icon={RiFocus3Line} onClick={() => setZoom(100)} />}
-        {mode === "Org Chart" && <IconButton aria-label={fullscreen ? "Exit expanded chart" : "Expand chart"} title={fullscreen ? "Exit expanded chart" : "Expand chart"} icon={fullscreen ? RiFullscreenExitLine : RiFullscreenLine} onClick={() => setFullscreen(value => !value)} />}
-      </div>
-    </header>
-    {mode === "Org Chart" ? <div className="admin-org-viewport h-[32rem] overflow-auto p-6" onWheel={event => {
-      event.preventDefault();
-      if (event.deltaY === 0) return;
-      const viewport = event.currentTarget;
-      const chart = viewport.querySelector<HTMLElement>(".admin-org-chart");
-      if (!chart) return;
-      const nextZoom = Math.min(130, Math.max(50, zoom + (event.deltaY < 0 ? 10 : -10)));
-      if (nextZoom === zoom) return;
-      const currentScale = zoom / 100;
-      const nextScale = nextZoom / 100;
-      const chartRect = chart.getBoundingClientRect();
-      const anchorX = (event.clientX - chartRect.left) / currentScale;
-      const anchorY = (event.clientY - chartRect.top) / currentScale;
-      const clientX = event.clientX;
-      const clientY = event.clientY;
-      setZoom(nextZoom);
-      window.requestAnimationFrame(() => {
-        const nextRect = chart.getBoundingClientRect();
-        viewport.scrollLeft += nextRect.left + anchorX * nextScale - clientX;
-        viewport.scrollTop += nextRect.top + anchorY * nextScale - clientY;
-      });
-    }}>
-      <div className="admin-org-chart" style={{ width: layout.width, height: layout.height, zoom: zoom / 100 }}>
-        <svg className="admin-org-connectors" width={layout.width} height={layout.height} aria-hidden="true">
-          {layout.links.map((link, index) => { const busY = link.parentY + (link.childY - link.parentY) / 2; const first = Math.min(...link.childXs); const last = Math.max(...link.childXs); return <g key={`${link.parentX}-${index}`}><path d={`M ${link.parentX} ${link.parentY} V ${busY} M ${first} ${busY} H ${last} ${link.childXs.map(x => `M ${x} ${busY} V ${link.childY}`).join(" ")}`} /></g>; })}
-        </svg>
-        {layout.nodes.map(node => <article key={node.user.id} className="admin-org-positioned-node" style={{ left: node.x, top: node.y }}>
-          <div className="flex h-full w-full min-w-0 items-center gap-2.5 rounded-2xl border border-border-button-default bg-background-primary-default p-2 shadow-xs">
-            <Avatar size="md" personName={node.user.name} alt="" color="blue" className="size-10 shrink-0 rounded-full" />
-            <span className="min-w-0"><span className="block truncate text-body-2-medium text-text-primary">{node.user.name}</span><span className="block truncate text-caption-1-regular text-text-secondary">{node.user.designation || roleName(node.user.roleId)}</span><span className="block truncate text-caption-1-regular text-text-tertiary">{node.user.department} · {node.user.team || "General"}</span></span>
-          </div>
-        </article>)}
-      </div>
-    </div> : <div className="admin-org-list h-[32rem] overflow-auto">
-      <Table aria-label="All employee reporting lines" size="sm" className="admin-table">
-        <TableHeader columns={listColumns}>{column => <TableColumn id={column.id}>{column.name}</TableColumn>}</TableHeader>
-        <TableBody items={initialUsers}>{user => <TableRow id={user.id} columns={listColumns}>{column => <TableCell>{column.id === "Employee" ? <span className="text-body-2-medium text-text-primary">{user.name} · {user.id}</span> : column.id === "Department" ? user.department : column.id === "Team" ? user.team || "—" : column.id === "Manager" ? userById.get(user.manager)?.name || "—" : user.designation || roleName(user.roleId)}</TableCell>}</TableRow>}</TableBody>
-      </Table>
-    </div>}
-  </section>;
-}
 
 function shiftColumnIds(ids: string[], id: string, direction: -1 | 1) {
   const from = ids.indexOf(id);
@@ -168,12 +44,7 @@ function moveColumnIdsToEdge(ids: string[], id: string, edge: "start" | "end") {
   return next;
 }
 
-const groups: { title: string; pages: Key[] }[] = [
-  { title: "Workspace", pages: ["Overview"] },
-  { title: "People & access", pages: ["Users & Accounts", "Roles & Permissions", "Departments & Hierarchy"] },
-  { title: "Business setup", pages: ["Brand Administration", "Franchise Models & Pricing", "System Configuration"] },
-  { title: "Operations & security", pages: ["Integrations", "Infrastructure & Database", "Security & Devices", "Backup & Recovery", "Versions & Deployments", "Audit Logs"] },
-];
+const pages: Key[] = ["Users & Accounts", "Roles & Permissions", "Brand Administration", "Franchise Models & Pricing", "System Configuration", "Integrations", "Infrastructure & Database", "Security & Devices", "Backup & Recovery", "Versions & Deployments", "Audit Logs"];
 const profiles = ["IT Administrator", "CEO / Super Admin", "Finance", "HR", "Marketing"] as const;
 type Profile = (typeof profiles)[number];
 const people = ["Aarav Mehta", "Maya Reddy", "Rohan Kapoor", "Neha Sharma", "Sana Khan"];
@@ -196,10 +67,9 @@ function splitMobileNumber(value: string) {
   return { code, number: match ? match[2] : value.trim() };
 }
 
-const screens: Record<Exclude<Key, "Overview">, Screen> = {
+const screens: Record<Key, Screen> = {
   "Users & Accounts": { description: "Manage employee accounts, assignments and access history.", add: "Add employee", access: ["IT Administrator", "CEO / Super Admin", "HR"], supportsDeactivate: true, fields: ["Employee ID", "Employee name", "Email", "Mobile", "Department", "Designation", "Reporting manager", "Assigned role", "Status", "Last login"], columns: [{ id: "Employee name", name: "Employee", isRowHeader: true }, { id: "Employee ID", name: "Employee ID" }, { id: "Department", name: "Department" }, { id: "Assigned role", name: "Assigned role" }, { id: "Status", name: "Status" }, { id: "Last login", name: "Last login" }] },
   "Roles & Permissions": { description: "Review role boundaries and module level access.", add: "Create role", access: ["IT Administrator", "CEO / Super Admin"], supportsDeactivate: true, fields: ["Role name", "Description", "Scope", "Assigned users", "Permissions", "Status"], columns: [{ id: "Role name", name: "Role", isRowHeader: true }, { id: "Scope", name: "Scope" }, { id: "Assigned users", name: "Assigned users" }, { id: "Permissions", name: "Permission set" }, { id: "Status", name: "Status" }] },
-  "Departments & Hierarchy": { description: "Maintain teams, reporting lines and hierarchy history.", add: "Add department", access: ["IT Administrator", "CEO / Super Admin", "HR"], supportsDeactivate: true, fields: ["Department", "Team", "Department head", "Employees", "Reporting line", "Status"], columns: [{ id: "Department", name: "Department", isRowHeader: true }, { id: "Team", name: "Teams" }, { id: "Department head", name: "Department head" }, { id: "Employees", name: "Employees" }, { id: "Reporting line", name: "Reports to" }, { id: "Status", name: "Status" }] },
   "Brand Administration": { description: "Manage brand profiles, contacts and portal settings.", add: "Add brand", access: ["IT Administrator", "CEO / Super Admin"], supportsDeactivate: true, fields: ["Brand ID", "Brand name", "Logo file", "Description", "Primary contact", "Contact email", "Contact number", "Address", "Portal", "Status"], columns: [{ id: "Brand name", name: "Brand", isRowHeader: true }, { id: "Brand ID", name: "Brand ID" }, { id: "Primary contact", name: "Primary contact" }, { id: "Contact email", name: "Email" }, { id: "Portal", name: "Portal" }, { id: "Status", name: "Status" }] },
   "Franchise Models & Pricing": { description: "Review model pricing versions and Finance approvals.", add: "Add model", access: ["IT Administrator", "CEO / Super Admin", "Finance"], supportsDeactivate: true, fields: ["Model", "Brand", "Investment range", "Franchise fee", "GST", "Effective date", "Finance approval", "Modified by", "Status"], columns: [{ id: "Model", name: "Model", isRowHeader: true }, { id: "Brand", name: "Brand" }, { id: "Investment range", name: "Investment range" }, { id: "Franchise fee", name: "Franchise fee" }, { id: "Effective date", name: "Effective from" }, { id: "Finance approval", name: "Finance approval" }, { id: "Status", name: "Status" }] },
   "System Configuration": { description: "Control organization settings and approved feature availability.", add: "Add setting", access: ["IT Administrator", "CEO / Super Admin"], supportsDeactivate: true, fields: ["Setting", "Area", "Current value", "Environment", "Last changed", "Changed by", "Status"], columns: [{ id: "Setting", name: "Setting", isRowHeader: true }, { id: "Area", name: "Area" }, { id: "Current value", name: "Value" }, { id: "Environment", name: "Environment" }, { id: "Last changed", name: "Last changed" }, { id: "Status", name: "Status" }] },
@@ -211,10 +81,9 @@ const screens: Record<Exclude<Key, "Overview">, Screen> = {
   "Audit Logs": { description: "Read-only history of administrative and security changes.", access: ["IT Administrator", "CEO / Super Admin", "Finance", "HR", "Marketing"], fields: ["Action", "Actor", "Module", "Resource", "Previous value", "New value", "Date and time", "IP / Device", "Result"], columns: [{ id: "Action", name: "Action", isRowHeader: true }, { id: "Actor", name: "Changed by" }, { id: "Module", name: "Module" }, { id: "Resource", name: "Resource" }, { id: "Date and time", name: "Date & time" }, { id: "Result", name: "Result" }] },
 };
 
-const pageFilters: Partial<Record<Exclude<Key, "Overview">, PageFilter[]>> = {
+const pageFilters: Partial<Record<Key, PageFilter[]>> = {
   "Users & Accounts": [{ field: "Department", label: "Department", allLabel: "All departments" }, { field: "Assigned role", label: "Assigned role", allLabel: "All assigned roles" }],
   "Roles & Permissions": [{ field: "Scope", label: "Scope", allLabel: "All scopes" }],
-  "Departments & Hierarchy": [{ field: "Department head", label: "Department head", allLabel: "All department heads" }],
   "Brand Administration": [{ field: "Portal", label: "Portal access", allLabel: "All portal states" }],
   "Franchise Models & Pricing": [{ field: "Brand", label: "Brand", allLabel: "All brands" }, { field: "Finance approval", label: "Finance approval", allLabel: "All approval states" }],
   "System Configuration": [{ field: "Area", label: "Area", allLabel: "All areas" }, { field: "Environment", label: "Environment", allLabel: "All environments" }],
@@ -226,7 +95,7 @@ const pageFilters: Partial<Record<Exclude<Key, "Overview">, PageFilter[]>> = {
   "Audit Logs": [{ field: "Module", label: "Module", allLabel: "All modules" }],
 };
 
-const seeds: Record<Exclude<Key, "Overview">, RecordRow[]> = {
+const seeds: Record<Key, RecordRow[]> = {
   "Users & Accounts": [
     { id: "IF2026001", "Employee ID": "IF2026001", "Employee name": "Aarav Mehta", Email: "aarav.mehta@ifranchise.in", Mobile: "+91 98765 10234", Department: "IT", Designation: "Systems Administrator", "Reporting manager": "Kavita Rao", "Assigned role": "IT Administrator", Status: "Active", "Last login": "Today, 10:24 am" },
     { id: "IF2026002", "Employee ID": "IF2026002", "Employee name": "Maya Reddy", Email: "maya.reddy@ifranchise.in", Mobile: "+91 98470 11201", Department: "Sales", Designation: "Regional Manager", "Reporting manager": "Kavita Rao", "Assigned role": "Sales Manager", Status: "Active", "Last login": "Yesterday, 4:18 pm" },
@@ -241,7 +110,6 @@ const seeds: Record<Exclude<Key, "Overview">, RecordRow[]> = {
     { id: "ROLE-HR", "Role name": "HR", Description: "Employee information", Scope: "People records", "Assigned users": "3 users", Permissions: "View · Create · Edit", Status: "Active" },
     { id: "ROLE-MKT", "Role name": "Marketing", Description: "Approved marketing integrations", Scope: "Marketing tools", "Assigned users": "4 users", Permissions: "View · Configure", Status: "Active" },
   ],
-  "Departments & Hierarchy": ["Sales|Regional Sales|Maya Reddy|Leadership|Active", "Marketing|Growth & campaigns|Sana Khan|Leadership|Active", "MIS / Operations|CRM operations|Dev Iyer|Leadership|Active", "Finance|Accounts & verification|Rohan Kapoor|Leadership|Active", "Leadership|Executive office|Amit Shah|Board|Active", "IT|Systems & support|Aarav Mehta|Leadership|Active", "HR|People operations|Neha Sharma|Leadership|Active", "Brands|Brand relations|Zoya Thomas|Leadership|Active"].map((str, i) => { const [Department, Team, head, Reports, Status] = str.split("|"); const Employees = initialUsers.filter(user => user.department === Department).map(user => user.name).join(", ") || "No employees assigned"; return { id: `DEPT-${i + 1}`, Department, Team, "Department head": head, Employees, "Reporting line": Reports, Status }; }),
   "Brand Administration": [
     { id: "BR-001", "Brand ID": "BR-001", "Brand name": "Brew Theory", Description: "Specialty coffee and café franchise", "Primary contact": "Ananya Rao", "Contact email": "partners@brewtheory.in", "Contact number": "+91 80 4455 1100", Address: "Bengaluru, Karnataka", Portal: "Enabled", Status: "Active" },
     { id: "BR-002", "Brand ID": "BR-002", "Brand name": "FitForge", Description: "Fitness studio network", "Primary contact": "Rahul Nair", "Contact email": "franchise@fitforge.in", "Contact number": "+91 80 4455 1200", Address: "Kochi, Kerala", Portal: "Enabled", Status: "Active" },
@@ -320,7 +188,7 @@ function statusColor(value: string): ChipColor {
 
 function RecordActionsMenu({ row, section, profile, screen, onDetails, onEdit, onRetry, onDeactivate, onOperation }: {
   row: RecordRow;
-  section: Exclude<Key, "Overview">;
+  section: Key;
   profile: Profile;
   screen: Screen;
   onDetails: () => void;
@@ -335,9 +203,8 @@ function RecordActionsMenu({ row, section, profile, screen, onDetails, onEdit, o
   return <Dropdown isOpen={open} onOpenChange={setOpen}><DropdownTrigger aria-label={`Actions for ${row[screen.columns[0]?.id || "record"] || row.id}`} className="admin-more-trigger"><RiMore2Line className="size-5" /></DropdownTrigger><DropdownPopover aria-label="Record actions" placement="bottom end"><DropdownItem onSelect={() => choose(onDetails)}>View details</DropdownItem>{section !== "Audit Logs" && screen.access.includes(profile) && <DropdownItem onSelect={() => choose(onEdit)}>Edit</DropdownItem>}{section === "Integrations" && row["Sync status"] !== "Healthy" && profile !== "Marketing" && <DropdownItem onSelect={() => choose(onRetry)}>Retry sync</DropdownItem>}{section === "Security & Devices" && row.id.startsWith("DV-") && row.Status !== "Revoked" && <DropdownItem onSelect={() => choose(() => onDeactivate("Revoked"))}>Revoke access</DropdownItem>}{section !== "Security & Devices" && screen.supportsDeactivate && !isInactive && <DropdownItem onSelect={() => choose(() => onDeactivate(section === "Integrations" ? "Inactive" : "Deactivated"))}>{section === "Integrations" ? "Disconnect" : "Deactivate"}</DropdownItem>}{section !== "Security & Devices" && screen.supportsDeactivate && isInactive && <DropdownItem onSelect={() => choose(() => onDeactivate("Active"))}>{section === "Integrations" ? "Reconnect" : "Reactivate"}</DropdownItem>}{section === "Backup & Recovery" && row.Status === "Verified" && <DropdownItem onSelect={() => choose(() => onOperation("Start recovery test", "Recovery test requested"))}>Start recovery test</DropdownItem>}{section === "Versions & Deployments" && row.Rollback === "Available" && profile !== "Finance" && <DropdownItem onSelect={() => choose(() => onOperation("Request rollback", "Rollback requested"))}>Request rollback</DropdownItem>}</DropdownPopover></Dropdown>;
 }
 
-export function AdministrationWorkspace({ view = "Overview", status }: { view?: string; status?: string }) {
-  const router = useRouter();
-  const section = (Object.keys(screens).includes(view) || view === "Overview" ? view : "Overview") as Key;
+export function AdministrationWorkspace({ view = "Users & Accounts", status }: { view?: string; status?: string }) {
+  const section = (Object.keys(screens).includes(view) ? view : "Users & Accounts") as Key;
   const [profile, setProfile] = useState<Profile>("IT Administrator");
   const [rows, setRows] = useState(seeds);
   const [query, setQuery] = useState("");
@@ -371,10 +238,10 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
     setAscending(true);
   }, [section, status]);
 
-  const screen = section === "Overview" ? null : screens[section];
-  const dataSection = section === "Overview" ? null : section;
-  const allowed = !screen || screen.access.includes(profile);
-  const activeRows = dataSection ? rows[dataSection].filter(row => !(profile === "Marketing" && section === "Integrations" && !["INT-01", "INT-02"].includes(row.id))) : [];
+  const screen = screens[section];
+  const dataSection = section;
+  const allowed = screen.access.includes(profile);
+  const activeRows = rows[section].filter(row => !(profile === "Marketing" && section === "Integrations" && !["INT-01", "INT-02"].includes(row.id)));
   const editFields = screen?.fields.filter(field => !(profile === "IT Administrator" && section === "Franchise Models & Pricing" && ["Investment range", "Franchise fee", "GST"].includes(field))) || [];
   const effectiveRole = section === "Roles & Permissions" && detail
     ? rows["Roles & Permissions"].find(role => role.id === detail.id) || detail
@@ -470,7 +337,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
     } });
   };
   const deleteRecord = (row: RecordRow) => {
-    if (!dataSection || !screen || !screen.access.includes(profile) || !["Users & Accounts", "Roles & Permissions", "Departments & Hierarchy", "Brand Administration", "Franchise Models & Pricing", "System Configuration", "Integrations"].includes(section)) return;
+    if (!dataSection || !screen || !screen.access.includes(profile) || !["Users & Accounts", "Roles & Permissions", "Brand Administration", "Franchise Models & Pricing", "System Configuration", "Integrations"].includes(section)) return;
     setDetail(null);
     const recordName = row[screen.columns[0]?.id] || row.id;
     const isEmployee = section === "Users & Accounts";
@@ -523,7 +390,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
   };
   const requestOperation = (row: RecordRow, label: string, updatedStatus: string) => {
     setConfirm({ title: `${label}?`, description: `${row.id} · ${row.Release || row["Backup reference"]}`, run: () => {
-      const area = section as Exclude<Key, "Overview">;
+      const area = section as Key;
       setRows(current => {
         const recoveryRecord = label === "Start recovery test" ? [{ id: `REC-${Date.now()}`, "Backup reference": `Recovery test · ${row["Backup reference"]}`, Type: "On-demand restore verification", Started: "Requested just now", Completed: "—", Verification: "Pending", Retention: "Audit record", "RPO / RTO": row["RPO / RTO"] || "—", Status: updatedStatus }] : [];
         const updatedRows = current[area].flatMap(item => {
@@ -538,27 +405,27 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
     } });
   };
 
-  const nav = <nav className="review-navigation admin-navigation" aria-label="IT administration sections"><div className="flex flex-col gap-2">
+  const nav = <nav className="review-navigation admin-navigation" aria-label="IT administration sections"><div className="flex flex-col gap-1">
     <div className="flex items-stretch gap-0 rounded-xl bg-button-primary p-1 text-text-white">
-      <Link className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-start text-caption-2-semibold tracking-tight text-text-white outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" href="/library/modules/administration?view=Overview" aria-current={section === "Overview" ? "page" : undefined}><RiSettings3Line className="size-4 shrink-0" /><span className="truncate whitespace-nowrap">IT &amp; System Administration</span></Link>
+      <Link className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-start text-caption-2-semibold tracking-tight text-text-white outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" href="/library/modules/administration?view=Users%20%26%20Accounts"><RiSettings3Line className="size-4 shrink-0" /><span className="truncate whitespace-nowrap">IT &amp; System Administration</span></Link>
       <button type="button" className="flex w-7 shrink-0 items-center justify-center rounded-lg text-text-white hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring" aria-label={sectionsOpen ? "Collapse administration sections" : "Expand administration sections"} aria-expanded={sectionsOpen} onClick={() => setSectionsOpen(open => !open)}><RiArrowDownSLine className={`size-4 transition-transform ${sectionsOpen ? "" : "-rotate-90"}`} /></button>
     </div>
-    {sectionsOpen && <div className="ms-3 flex flex-col gap-1 border-s border-separator-border ps-2">{groups.map(group => <div className="admin-nav-group" key={group.title}><span>{group.title}</span>{group.pages.map(item => <Link key={item} className={cx("review-overview-link", section === item && "bg-accent-50 text-accent-800")} href={`/library/modules/administration?view=${encodeURIComponent(item)}`} aria-current={section === item ? "page" : undefined}>{item}</Link>)}</div>)}</div>}
+    {sectionsOpen && <div className="flex flex-col gap-0.5">{pages.map(item => <Link key={item} className={cx("review-overview-link", section === item && "bg-accent-50 text-accent-800")} href={`/library/modules/administration?view=${encodeURIComponent(item)}`} aria-current={section === item ? "page" : undefined}>{item}</Link>)}</div>}
   </div></nav>;
-  return <DirectionProvider locale="en-US"><ReviewShell moduleName="IT & System Administration" icon="settings" subtitle="Systems, access & governance" overviewHref="/library/modules/administration?view=Overview" title={section} navigation={nav} sidebarAccount={<div className="h-2" aria-hidden="true" />} className="admin-shell">
+  return <DirectionProvider locale="en-US"><ReviewShell moduleName="IT & System Administration" icon="settings" subtitle="Systems, access & governance" overviewHref="/library/modules/administration?view=Users%20%26%20Accounts" title={section} navigation={nav} sidebarAccount={<div className="h-2" aria-hidden="true" />} className="admin-shell">
     <div className="admin-board flex min-h-0 h-full flex-col gap-5 overflow-hidden p-6 text-text-primary">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0"><h2 className="text-title-2-medium">{section}</h2><p className="mt-1 text-body-regular text-text-secondary">{section === "Overview" ? "System health, access and recent administrative activity." : screen?.description}</p></div>
-        <div className="flex items-center gap-2">{section !== "Overview" && allowed && <ListFilterButton isOpen={filtersOpen} activeCount={activeFilterCount} onPress={() => setFiltersOpen(true)} />}{section !== "Overview" && screen?.add && allowed && <Button leadingIcon={RiAddLine} onClick={openNew}>{screen.add}</Button>}</div>
+        <div className="min-w-0"><h2 className="text-title-2-medium">{section}</h2><p className="mt-1 text-body-regular text-text-secondary">{screen.description}</p></div>
+        <div className="flex items-center gap-2">{allowed && <ListFilterButton isOpen={filtersOpen} activeCount={activeFilterCount} onPress={() => setFiltersOpen(true)} />}{screen.add && allowed && <Button leadingIcon={RiAddLine} onClick={openNew}>{screen.add}</Button>}</div>
       </div>
 
       {notice && <div role="status" className="flex shrink-0 items-center justify-between rounded-xl border border-separator-border bg-background-secondary-default px-4 py-2.5 text-body-2-regular text-text-secondary">{notice}<button className="text-text-tertiary" onClick={() => setNotice("")}>Dismiss</button></div>}
 
-      {section === "Overview" ? <Overview rows={rows} onNavigate={(key, filter) => router.push(`/library/modules/administration?view=${encodeURIComponent(key)}${filter ? `&status=${encodeURIComponent(filter)}` : ""}`)} /> : !allowed ? <section className="admin-panel flex flex-1 items-center justify-center p-8"><div className="max-w-md text-center"><span className="mb-3 inline-flex rounded-full bg-background-secondary-default p-3 text-foreground-icon-secondary"><RiSettings3Line className="size-5" /></span><h3 className="text-headline-medium text-text-primary">Access restricted</h3><p className="mt-2 text-body-regular text-text-secondary">{profile} does not administer this area in the review profile. Choose another profile to inspect its authorized controls.</p></div></section> : <section className="admin-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+      {!allowed ? <section className="admin-panel flex flex-1 items-center justify-center p-8"><div className="max-w-md text-center"><span className="mb-3 inline-flex rounded-full bg-background-secondary-default p-3 text-foreground-icon-secondary"><RiSettings3Line className="size-5" /></span><h3 className="text-headline-medium text-text-primary">Access restricted</h3><p className="mt-2 text-body-regular text-text-secondary">{profile} does not administer this area in the review profile. Choose another profile to inspect its authorized controls.</p></div></section> : <section className="admin-panel flex min-h-0 flex-1 flex-col overflow-hidden">
         <ListFilterDrawer isOpen={filtersOpen} onOpenChange={setFiltersOpen} className="admin-filter-drawer" overlayClassName="admin-filter-overlay" description={`Search ${section.toLowerCase()} and narrow the results by status and related fields.`} onClear={() => { setQuery(""); setStatusFilter("All statuses"); setFilters({}); setPage(0); setSelected([]); }} onApply={() => setFiltersOpen(false)} resultCount={`${filtered.length} matching records`}>
           <SearchField aria-label={`Search ${section}`} placeholder={`Search ${section.toLowerCase()}`} value={query} onChange={value => { setQuery(value); setPage(0); setSelected([]); }} className="sm:col-span-2" />
           <Select label={filterLabel} aria-label={`Filter by ${filterLabel}`} selectedKey={statusFilter} onSelectionChange={key => { setStatusFilter(String(key)); setPage(0); setSelected([]); }}><SelectItem id="All statuses">All {filterNoun}</SelectItem>{filterValues.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>
-          {(pageFilters[section as Exclude<Key, "Overview">] || []).map(filter => {
+          {(pageFilters[section] || []).map(filter => {
             const values = [...new Set(activeRows.map(row => row[filter.field]).filter((value): value is string => Boolean(value)))];
             return <Select key={filter.field} label={filter.label} aria-label={`Filter by ${filter.label.toLowerCase()}`} selectedKey={filters[filter.field] || "__all__"} onSelectionChange={key => { const value = String(key); setFilters(current => ({ ...current, [filter.field]: value === "__all__" ? "" : value })); setPage(0); setSelected([]); }}><SelectItem id="__all__">{filter.allLabel}</SelectItem>{values.map(value => <SelectItem key={value} id={value}>{value}</SelectItem>)}</Select>;
           })}
@@ -571,12 +438,11 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
           <Button variant="ghost" size="small" onClick={() => setSelected([])}>Clear selection</Button>
         </div>}
         <div className="admin-table-scroll min-h-0 flex-1 overflow-auto">
-          {section === "Departments & Hierarchy" && <><DepartmentOrganizationChart /><div className="border-b border-separator-border bg-background-primary-default px-4 py-3 text-body-2-medium text-text-primary">Department directory</div></>}
           <Table aria-label={section} onRowAction={key => { const row = pageRows.find(item => item.id === String(key)); if (row) setDetail(row); }} size="sm" className="admin-table">
             <TableHeader columns={tableColumns}>{(column: Column) => <TableColumn id={column.id} isRowHeader={column.isRowHeader} className={cx(column.id === "__select" && "w-12", column.id === "__manage" && "w-16 text-end", column.id === frozenColumn && "admin-frozen-column")}>{column.id === "__select" ? <TableSelectionCheckbox label="Select all visible records" isSelected={selectableRows.length > 0 && selectableRows.every(row => selected.includes(row.id))} isDisabled={selectableRows.length === 0} onChange={isSelected => setSelected(isSelected ? [...new Set([...selected, ...selectableRows.map(row => row.id)])] : selected.filter(id => !selectableRows.some(row => row.id === id)))} /> : column.id === "__manage" ? column.name : <ColumnOptions label={column.name} sort={sortKey === column.id ? ascending ? "asc" : "desc" : null} frozen={frozenColumn === column.id} canHide={column.id !== screen?.columns[0]?.id} canMoveLeft={visibleScreenColumns.findIndex(item => item.id === column.id) > 0} canMoveRight={visibleScreenColumns.findIndex(item => item.id === column.id) < visibleScreenColumns.length - 1} canMoveToStart={visibleScreenColumns.findIndex(item => item.id === column.id) > 0} canMoveToEnd={visibleScreenColumns.findIndex(item => item.id === column.id) < visibleScreenColumns.length - 1} onSort={direction => { setSortKey(direction ? column.id : ""); if (direction) setAscending(direction === "asc"); }} onToggleFreeze={() => { if (frozenColumn === column.id) setFrozenColumn(null); else { setFrozenColumn(column.id); setColumnOrder(current => moveColumnIdsToEdge(current.length ? current : screen!.columns.map(item => item.id), column.id, "start")); } }} onMoveLeft={() => setColumnOrder(current => shiftColumnIds(current.length ? current : screen!.columns.map(item => item.id), column.id, -1))} onMoveRight={() => setColumnOrder(current => shiftColumnIds(current.length ? current : screen!.columns.map(item => item.id), column.id, 1))} onMoveToStart={() => setColumnOrder(current => moveColumnIdsToEdge(current.length ? current : screen!.columns.map(item => item.id), column.id, "start"))} onMoveToEnd={() => setColumnOrder(current => moveColumnIdsToEdge(current.length ? current : screen!.columns.map(item => item.id), column.id, "end"))} onHide={() => { if (column.id !== screen?.columns[0]?.id && visibleScreenColumns.length > 1) setHiddenColumns(current => [...new Set([...current, column.id])]); }} />}</TableColumn>}</TableHeader>
             <TableBody items={pageRows.map(row => ({ ...row, __selected: selected.includes(row.id) ? "true" : "" } as RecordRow))} renderEmptyState={() => <div className="p-10 text-center text-body-regular text-text-secondary">No matching records. Adjust the search or status filter.</div>}>{row => <TableRow id={row.id} columns={tableColumns} className="admin-row">{(column: Column) => {
               if (column.id === "__select") return <TableCell><TableSelectionCheckbox label={`Select ${row[screen!.columns[0]?.id || "id"] || row.id}`} isSelected={row.__selected === "true"} isDisabled={section === "Security & Devices" && !row.id.startsWith("DV-")} onChange={isSelected => setSelected(current => isSelected ? [...new Set([...current, row.id])] : current.filter(id => id !== row.id))} /></TableCell>;
-              if (column.id === "__manage") return <TableCell><RecordActionsMenu row={row} section={section as Exclude<Key, "Overview">} profile={profile} screen={screen!} onDetails={() => setDetail(row)} onEdit={() => setEditor({ row: { ...row }, isNew: false })} onRetry={() => retry(row)} onDeactivate={status => changeStatus([row.id], status)} onOperation={(label, status) => requestOperation(row, label, status)} /></TableCell>;
+              if (column.id === "__manage") return <TableCell><RecordActionsMenu row={row} section={section as Key} profile={profile} screen={screen!} onDetails={() => setDetail(row)} onEdit={() => setEditor({ row: { ...row }, isNew: false })} onRetry={() => retry(row)} onDeactivate={status => changeStatus([row.id], status)} onOperation={(label, status) => requestOperation(row, label, status)} /></TableCell>;
               const cell = screen!.columns.find(item => item.id === column.id)!;
               const value = profile === "IT Administrator" && section === "Franchise Models & Pricing" && ["Investment range", "Franchise fee", "GST"].includes(column.id) ? "Restricted" : row[column.id] || "—";
               const isStatus = ["Status", "Health", "Connection", "Sync status", "Verification", "Result"].includes(column.id);
@@ -647,7 +513,7 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
       <ModalFooter><Button variant="secondary" onClick={() => setEditor(null)}>Cancel</Button><Button type="submit" form="admin-record-form">{editor.isNew ? "Create record" : "Save changes"}</Button></ModalFooter>
     </Modal>}
     {detail && <Modal isOpen onOpenChange={open => !open && setDetail(null)} size="lg" overlayClassName="admin-side-panel-overlay" className="admin-side-panel">
-      <ModalHeader className="admin-detail-header" title={detail[screens[section as Exclude<Key, "Overview">]?.columns[0]?.id || "Action"] || detail.id} description={`${section} · ${detail.id}`} />
+          <ModalHeader className="admin-detail-header" title={detail[screens[section].columns[0]?.id || "Action"] || detail.id} description={`${section} · ${detail.id}`} />
       <ModalBody>
         <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">{Object.entries(detail).filter(([key]) => key !== "id").map(([key, value]) => <div key={key} className="border-b border-separator-border py-3"><dt className="text-caption-1-regular text-text-tertiary">{key}</dt><dd className="mt-1 break-words text-body-2-medium text-text-primary">{profile === "IT Administrator" && section === "Franchise Models & Pricing" && ["Investment range", "Franchise fee", "GST"].includes(key) ? "Restricted · Finance access required" : value || "—"}</dd></div>)}</dl>{section === "Roles & Permissions" && <section className="mt-5 rounded-xl border border-separator-border p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -682,31 +548,11 @@ export function AdministrationWorkspace({ view = "Overview", status }: { view?: 
             const nextStatus = section === "Security & Devices" ? "Revoked" : section === "Integrations" ? inactive ? "Active" : "Inactive" : inactive ? "Active" : "Deactivated";
             return <IconButton icon={inactive ? RiUserFollowLine : RiUserForbidLine} aria-label={`${action} ${section === "Users & Accounts" ? "employee" : "record"}`} title={`${action} ${section === "Users & Accounts" ? "employee" : "record"}`} onClick={() => { const row = detail; setDetail(null); changeStatus([row.id], nextStatus); }} />;
           })()}
-          {["Users & Accounts", "Roles & Permissions", "Departments & Hierarchy", "Brand Administration", "Franchise Models & Pricing", "System Configuration", "Integrations"].includes(section) && <IconButton icon={RiDeleteBinLine} aria-label={`Delete ${section === "Users & Accounts" ? "employee" : "record"}`} title={`Delete ${section === "Users & Accounts" ? "employee" : "record"}`} className="text-text-error-primary" onClick={() => deleteRecord(detail)} />}
+          {["Users & Accounts", "Roles & Permissions", "Brand Administration", "Franchise Models & Pricing", "System Configuration", "Integrations"].includes(section) && <IconButton icon={RiDeleteBinLine} aria-label={`Delete ${section === "Users & Accounts" ? "employee" : "record"}`} title={`Delete ${section === "Users & Accounts" ? "employee" : "record"}`} className="text-text-error-primary" onClick={() => deleteRecord(detail)} />}
         </div>}
         <Button variant="secondary" onClick={() => setDetail(null)}>Close</Button>
       </ModalFooter>
     </Modal>}
     {confirm && <AlertDialog isOpen title={confirm.title} description={confirm.description} confirmLabel={confirm.confirmLabel || "Confirm change"} onConfirm={confirm.run} onOpenChange={open => !open && setConfirm(null)} />}
   </ReviewShell></DirectionProvider>;
-}
-
-function Overview({ rows, onNavigate }: { rows: Record<Exclude<Key, "Overview">, RecordRow[]>; onNavigate: (key: Key, filter?: string) => void }) {
-  const metrics: { title: string; value: string; note: string; section: Key; status?: string }[] = [
-    { title: "Registered users", value: "126", note: "118 active · 8 deactivated", section: "Users & Accounts" },
-    { title: "Approved devices", value: "94", note: "89 active · 5 need review", section: "Security & Devices" },
-    { title: "Integrations", value: "8 / 9", note: "One sync needs attention", section: "Integrations", status: "Needs attention" },
-    { title: "Platform health", value: "6 / 7", note: "One background job degraded", section: "Infrastructure & Database", status: "Degraded" },
-  ];
-  const events = rows["Audit Logs"].slice(0, 4);
-  const issues = [...rows.Integrations.filter(row => row["Sync status"] !== "Healthy"), ...rows["Infrastructure & Database"].filter(row => row.Health === "Degraded"), ...rows["Backup & Recovery"].filter(row => row.Status === "Failed")].slice(0, 4);
-  return <div className="admin-overview min-h-0 flex-1 overflow-auto pr-1">
-    <div className="grid auto-rows-fr grid-cols-1 items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">{metrics.map(metric => <button key={metric.title} className="admin-metric h-full text-start" onClick={() => onNavigate(metric.section, metric.status)}><span className="text-body-2-regular text-text-secondary">{metric.title}</span><strong className="mt-2 block text-title-2-medium text-text-primary">{metric.value}</strong><span className="mt-3 inline-flex items-center gap-1 text-caption-1-medium text-accent-700">Open section <RiArrowRightSLine className="size-4" /></span></button>)}</div>
-    <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <section className="admin-panel min-w-0 overflow-hidden"><div className="flex items-center justify-between gap-3 p-4"><div><h3 className="text-headline-medium text-text-primary">System status</h3><p className="mt-1 text-caption-1-regular text-text-secondary">Application, data and service health</p></div><Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => onNavigate("Infrastructure & Database")}>View health</Button></div><div className="admin-status-list">{rows["Infrastructure & Database"].slice(0, 5).map(row => <div key={row.id}><span className="min-w-0"><strong>{row.Service}</strong><small>{row.Response}</small></span><Chip variant="caption" color={statusColor(row.Health)}>{row.Health}</Chip></div>)}</div></section>
-      <section className="admin-panel min-w-0 overflow-hidden"><div className="flex items-center justify-between gap-3 p-4"><div><h3 className="text-headline-medium text-text-primary">Needs attention</h3><p className="mt-1 text-caption-1-regular text-text-secondary">Items that may need an administrator</p></div><Button variant="secondary" size="small" onClick={() => onNavigate("Integrations")}>Review</Button></div>{issues.length ? <div className="admin-status-list">{issues.map(row => <div key={row.id}><span className="min-w-0"><strong>{row.Integration || row.Service || row["Backup reference"]}</strong><small>{row["Last failure"] || row.Health || row.Status}</small></span><Chip variant="caption" color={statusColor(row["Sync status"] || row.Health || row.Status || "")}>{row["Sync status"] || row.Health || row.Status}</Chip></div>)}</div> : <p className="p-4 pt-0 text-body-2-regular text-text-secondary">No active system issues.</p>}</section>
-      <section className="admin-panel min-w-0 overflow-hidden xl:col-span-2"><div className="flex items-center justify-between gap-3 p-4"><div><h3 className="text-headline-medium text-text-primary">Recent administrative activity</h3><p className="mt-1 text-caption-1-regular text-text-secondary">Configuration and security history</p></div><Button variant="secondary" size="small" onClick={() => onNavigate("Audit Logs")}>View audit log</Button></div><div className="admin-status-list admin-activity-list">{events.map(row => <div key={row.id}><span className="min-w-0"><strong>{row.Action}</strong><small>{row.Actor} · {row.Resource}</small></span><span className="text-caption-1-regular text-text-tertiary">{row["Date and time"]}</span></div>)}</div></section>
-    </div>
-    <p className="mt-3 text-caption-1-regular text-text-tertiary">Review environment · Sample data only. No live infrastructure or production accounts are connected.</p>
-  </div>;
 }

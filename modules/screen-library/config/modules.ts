@@ -18,7 +18,6 @@ export const crmModules: CrmModule[] = [
   { id: "reports", name: "Reports & MIS", icon: "chart", section: "12", category: "Business operations", description: "Trusted reporting across teams, channels and performance.", scope: ["Sales, marketing, calling and finance reporting", "Employee and team performance", "Date filters, controlled exports and read-only MIS access"] },
   { id: "productivity", name: "Employee Productivity", icon: "clock", section: "13", category: "Business operations", description: "Understand availability, schedules and recorded activity.", scope: ["Employee availability and work schedules", "Breaks, lunch and meeting-aware adjustments", "Daily activity summaries and team reporting"] },
   { id: "administration", name: "IT & System Administration", icon: "settings", section: "15", category: "Platform & governance", description: "The controls that keep the organization running.", scope: ["Employee accounts, roles and brand configuration", "Integration, device and application monitoring", "Technical logs, backups and configuration audit history"] },
-  { id: "notifications", name: "Notifications & Automation", icon: "bell", section: "16", category: "Platform & governance", description: "Timely updates, grounded in meaningful business events.", scope: ["In-app notifications and approved message templates", "Assignment, meeting, follow-up and financial alerts", "Automation rules, delivery history and controlled retries"] },
   { id: "security", name: "Data Management & Security", icon: "database", section: "17", category: "Platform & governance", description: "Protect business data throughout its lifecycle.", scope: ["Server-side authentication and access control", "Protected files, data integrity and audit trails", "Database security, backup and recovery"] },
 ];
 
@@ -26,5 +25,5 @@ type ModuleCard = Pick<CrmModule, "id" | "name" | "icon" | "section" | "category
 
 export const moduleCards: ModuleCard[] = [
   { id: "authentication", name: "Authentication", icon: "lock", section: "01", category: "Platform & governance", description: "Sign-in, recovery and account access. Every screen, in one place.", href: "/library/authentication/sign-in", available: true },
-  ...crmModules.map(module => ({ ...module, href: module.id === "pipeline" ? "/library/modules/pipeline" : `/library/modules/${module.id}`, available: ["meetings", "roles", "leads", "brands", "assignment", "pipeline", "marketing", "calling", "notifications", "administration", "security", "productivity", "reports"].includes(module.id) })),
+  ...crmModules.map(module => ({ ...module, href: module.id === "pipeline" ? "/library/modules/pipeline" : `/library/modules/${module.id}`, available: ["meetings", "roles", "leads", "brands", "assignment", "pipeline", "marketing", "calling", "administration", "security", "productivity", "reports"].includes(module.id) })),
 ];

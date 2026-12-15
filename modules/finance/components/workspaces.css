@@ -520,10 +520,11 @@
 .mis-kpi-flow-back { fill: color-mix(in srgb, var(--color-purple-100) 56%, transparent); animation: mis-kpi-flow-drift 8s ease-in-out infinite alternate; }
 .mis-kpi-flow-front { fill: color-mix(in srgb, var(--color-purple-50) 72%, transparent); animation: mis-kpi-flow-drift 6s ease-in-out infinite alternate-reverse; }
 .mis-kpi-label { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-text-secondary); font-size: 13px; font-weight: 550; }
-.mis-kpi-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mis-kpi-label > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .mis-kpi-label > i { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 10px; background: var(--color-accent-50); color: var(--color-accent-700); }
 .mis-kpi-label svg { width: 19px; height: 19px; }
-.mis-kpi-card > strong { position: relative; z-index: 1; overflow: hidden; color: var(--color-text-primary); font-size: clamp(22px, 2vw, 31px); font-weight: 650; letter-spacing: -.035em; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.mis-kpi-card > strong { position: relative; z-index: 1; max-width: 100%; color: var(--color-text-primary); font-size: clamp(22px, 2vw, 31px); font-weight: 500; letter-spacing: -.035em; line-height: 1.1; overflow-wrap: anywhere; white-space: normal; }
+.mis-kpi-card > strong.is-text-value { font-size: clamp(17px, 1.65vw, 24px); letter-spacing: -.02em; line-height: 1.2; }
 .mis-kpi-card > small { overflow: hidden; color: var(--color-text-tertiary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .mis-overview-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .95fr); gap: 16px; margin-bottom: 16px; }
 .mis-dashboard-card { min-width: 0; overflow: hidden; border: 1px solid var(--color-border-button-default); border-radius: 16px; background: var(--color-background-primary-default); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-primary) 5%, transparent); transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }

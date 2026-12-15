@@ -1,7 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
 import { useState, type FormEvent, type ReactNode } from "react";
-import Image from "next/image";
 import { CalendarDate, parseDate } from "@internationalized/date";
 import { RiCalendarLine, RiCheckLine } from "@remixicon/react";
 import { DateCalendar } from "@/components/base/date-picker/date-calendar";
@@ -28,7 +28,7 @@ function orbitParticipantName(name: string) {
 }
 export function MeetingProfileIcon({ size = "md", name, className }: { size?: "sm" | "md" | "lg"; name: string; className?: string }) {
   const isSumanth = name.trim().toLocaleLowerCase("en") === "gangaram sumanth reddy";
-  return <span aria-hidden="true" data-profile={isSumanth ? "sumanth" : undefined} className={`mf-scheduler-profile-icon mf-scheduler-profile-icon-${size} ${className ?? ""}`}><Image src={personPortraitFor(name)} width={980} height={980} alt="" /></span>;
+  return <span aria-hidden="true" data-profile={isSumanth ? "sumanth" : undefined} className={`mf-scheduler-profile-icon mf-scheduler-profile-icon-${size} ${className ?? ""}`}><img src={personPortraitFor(name)} alt="" loading="lazy" decoding="async" /></span>;
 }
 export function Choice({ label, value, onChange, options, required = false, placeholder, className }: { label: string; value: string; onChange: (value: string) => void; options: (string | { id: string; name: string })[]; required?: boolean; placeholder?: string; className?: string }) {
   return <Select label={label} selectedKey={value || null} onSelectionChange={key => onChange(String(key))} isRequired={required} placeholder={placeholder ?? `Select ${label.toLowerCase()}`} className={className} triggerClassName={fieldClass}>{options.map(option => { const item = typeof option === "string" ? { id: option, name: option } : option; return <SelectItem key={item.id} id={item.id}>{item.name}</SelectItem>; })}</Select>;
@@ -217,7 +217,7 @@ export function MeetingForm({ state, profile, record, initialDate, initialTime, 
               return <div className="mf-scheduler-day-preview-row" key={hour}><span>{hourLabel}</span><div><i aria-hidden="true" />{events.map(meeting => <strong className="mf-scheduler-day-preview-event" key={meeting.id}>{meeting.title}</strong>)}{isDraftHour && <strong className="mf-scheduler-day-preview-event is-draft">{draft.title || "New meeting"}</strong>}</div></div>;
             })}</div>
           </div> : step === 4 && draft.format === "Virtual" ? <div className="mf-scheduler-call-preview" style={{ height: attendeePreviewHeight, minHeight: attendeePreviewHeight }}>
-            <div className="mf-scheduler-call-header"><Image src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" /><strong>{draft.platform ?? "Google Meet"}</strong></div>
+            <div className="mf-scheduler-call-header"><img src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" decoding="async" /><strong>{draft.platform ?? "Google Meet"}</strong></div>
             <div className={`mf-scheduler-call-grid${attendeeNames.length === 2 ? " is-two" : attendeeNames.length === 3 ? " is-three" : ""}`} style={attendeeGridStyle}>{attendeeNames.map(name => <div className="mf-scheduler-call-person" key={name}><MeetingProfileIcon className="mf-scheduler-avatar" size={attendeeRows > 2 ? "sm" : "md"} name={name} /><span>{name.split(/\s+/)[0]}</span></div>)}</div>
           </div> : step === 4 ? <div className="mf-scheduler-inperson-preview" style={{ height: attendeePreviewHeight, minHeight: attendeePreviewHeight }}>
             <div className="mf-scheduler-inperson-copy"><span className="mf-scheduler-eyebrow">IN PERSON</span><strong>{draft.title || "Meeting with your customer"}</strong><span>{previewDate} · {time} IST · {draft.duration} min</span></div>
@@ -228,7 +228,7 @@ export function MeetingForm({ state, profile, record, initialDate, initialTime, 
             <div className="mf-scheduler-customer-card"><MeetingProfileIcon className="mf-scheduler-avatar" size="md" name={selected?.name ?? ""} /><div><small>With</small><strong>{selected?.name ?? "Choose a customer"}</strong><span>{selected?.brand ?? "Opportunity meeting"}</span></div></div>
             {step === 2 && <div className="mf-scheduler-join-orbit" aria-label={`${draft.participants.length} selected team participants`}>
               <div className="mf-scheduler-join-orbit-ring" aria-hidden="true" />
-              <div className="mf-scheduler-join-orbit-center" aria-hidden="true"><Image src="/brand/ifranchise-logo.png" width={48} height={46} alt="iFranchise" /></div>
+              <div className="mf-scheduler-join-orbit-center" aria-hidden="true"><img src="/brand/ifranchise-logo.png" width={48} height={46} alt="" decoding="async" /></div>
               {draft.participants.map((name, index) => {
                 const angle = -90 + (index * 360) / Math.max(draft.participants.length, 1);
                 return <div className="mf-scheduler-join-orbit-person" key={name} style={{ transform: `translate(-50%, -50%) rotate(${angle}deg) translateY(-7.5rem) rotate(${-angle}deg)` }}>
@@ -280,7 +280,7 @@ export function MeetingForm({ state, profile, record, initialDate, initialTime, 
                 <div className="mf-scheduler-format-options"><button type="button" aria-pressed={draft.format === "Virtual"} onClick={() => patch({ format: "Virtual", platform: "Google Meet" })}>Video meeting</button><button type="button" aria-pressed={draft.format === "In person"} onClick={() => patch({ format: "In person", platform: undefined, meetingLink: null })}>In person</button></div>
                 {draft.format === "Virtual" ? <>
                   <span className="mf-scheduler-field-label">Video platform</span>
-                  <div className="mf-scheduler-platforms is-single"><div className="mf-scheduler-platform-option"><Image src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" /><strong>Google Meet</strong></div></div>
+                  <div className="mf-scheduler-platforms is-single"><div className="mf-scheduler-platform-option"><img src="/images/google-meet-3d.png" width={44} height={44} alt="" className="mf-scheduler-google-meet-icon" decoding="async" /><strong>Google Meet</strong></div></div>
                   <Checkbox isSelected={draft.addGoogleMeetConference} onChange={addGoogleMeetConference => patch({ addGoogleMeetConference })}>Add Google Meet video conferencing</Checkbox>
                   {draft.addGoogleMeetConference && <p className="rounded-xl border border-separator-border bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-secondary">Google Meet link will auto-generate once calendar sync is active. This preview does not create external links.</p>}
                   <Input label="Existing meeting link (optional)" fieldClassName={fieldClass} value={draft.meetingLink ?? ""} onChange={meetingLink => patch({ meetingLink: meetingLink || null })} placeholder="Paste an existing https:// meeting link" />

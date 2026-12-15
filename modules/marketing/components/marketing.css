@@ -1,6 +1,5 @@
 .marketing-shell { background: var(--color-background-full); }
-.marketing-shell .review-workspace { grid-template-rows: 4.125rem minmax(0, 1fr); }
-.marketing-shell .review-information { display: none; }
+.marketing-shell .review-workspace { grid-template-rows: minmax(0, 1fr); }
 .marketing-shell .review-toolbar { min-width: 0; gap: .75rem; padding-inline: 1rem; background: var(--color-background-primary-default); }
 .marketing-shell .review-toolbar > .review-breadcrumb { width: auto; min-width: 0; flex: 1 1 0; overflow: hidden; }
 .marketing-shell .review-toolbar > .review-breadcrumb > ol { min-width: 0; overflow: hidden; }

@@ -40,8 +40,8 @@ import {
   RiPencilLine,
   RiPhoneLine,
   RiSendPlane2Line,
-  RiStackLine,
   RiStickyNoteLine,
+  RiStackLine,
   RiStore2Line,
   RiTimeLine,
   RiTwitterXLine,
@@ -225,8 +225,8 @@ function firstName(name: string) {
 function LeadStageTracker({ stage, stageNames = leadStages, onChange }: { stage: string; stageNames?: readonly string[]; onChange: (stage: string) => void }) {
   const currentStage = stageNames === leadStages ? pipelineStage(stage) : stage;
   const activeIndex = Math.max(0, stageNames.indexOf(currentStage));
-  return <section className="ld-stage-tracker ld-card" aria-label="Lead sales pipeline">
-    <div className="ld-stage-tracker-heading"><div><h3>Sales Pipeline</h3><p>{stageNames === leadStages ? "Click any stage to move this lead forward or back." : "Select a stage to review the next step and its requirements."}</p></div><span>{currentStage}</span></div>
+  return <section className="ld-stage-tracker ld-card" aria-label="Sales pipeline">
+    <h2 className="ld-stage-tracker-title">Sales Pipeline</h2>
     <ol className="ld-stage-steps">
       {stageNames.map((item, index) => {
         const state = index < activeIndex ? "complete" : index === activeIndex ? "current" : "upcoming";
@@ -341,9 +341,6 @@ export function EnquiryDetail({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsView, setActionsView] = useState<"main" | "status" | "stage">("main");
   const [emailMenuOpen, setEmailMenuOpen] = useState(false);
-  const [pipelineVisible, setPipelineVisible] = useState(false);
-  const [activityProfileHeight, setActivityProfileHeight] = useState<number | null>(null);
-  const activityProfileRef = useRef<HTMLElement>(null);
   const [leadActionDialog, setLeadActionDialog] = useState<LeadActionDialog | null>(null);
   const [pendingStage, setPendingStage] = useState<string | null>(null);
   const [emailPrefill, setEmailPrefill] = useState({ subject: "", message: "" });
@@ -365,28 +362,7 @@ export function EnquiryDetail({
     setDocs(sampleDocs);
     setInvoiceFiles([]);
     setRemovedInvoiceIds([]);
-    setPipelineVisible(false);
   }, [enquiry.id]);
-  useEffect(() => {
-    if (!pipelineVisible || tab !== "Activity History") {
-      setActivityProfileHeight(null);
-      return;
-    }
-
-    const profileColumn = activityProfileRef.current;
-    if (!profileColumn) return;
-
-    const measureProfile = () => {
-      const height = Math.ceil(profileColumn.getBoundingClientRect().height);
-      setActivityProfileHeight(current => current === height ? current : height);
-    };
-
-    measureProfile();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measureProfile);
-    observer.observe(profileColumn);
-    return () => observer.disconnect();
-  }, [pipelineVisible, tab, enquiry.id]);
   const followable = (item: Activity) => item.type !== "Other Communication" && !/note/i.test(item.title);
   const followUp = activities.find(item => followable(item) && (item.status === "Pending" || item.status === "Scheduled")) ?? [...activities].reverse().find(item => followable(item) && item.due);
   const followUps = activities.filter(followable);
@@ -448,7 +424,7 @@ export function EnquiryDetail({
   }
 
   return (
-    <div className={`ld-detail${pipelineVisible ? " is-pipeline-visible" : ""}`}>
+    <div className="ld-detail">
       <div className="ld-detail-top">
         <div className="ld-detail-navigation">
           <button type="button" className="ld-back" aria-label={backLabel} onClick={onBack}><RiArrowLeftLine /></button>
@@ -460,7 +436,6 @@ export function EnquiryDetail({
         </div>
         <div className="ld-detail-actions">
           {editing ? <Button variant="secondary" size="small" onClick={() => setEditing(false)}>Cancel edit</Button> : null}
-          {enquiry.salesPipeline && !enquiry.disqualified && <Button variant="secondary" size="small" leadingIcon={RiStackLine} aria-expanded={pipelineVisible} onClick={() => setPipelineVisible(value => !value)}>{pipelineVisible ? "Hide Pipeline" : "View Pipeline"}</Button>}
           <Dropdown isOpen={emailMenuOpen} onOpenChange={setEmailMenuOpen}>
             <DropdownTrigger className="ld-email-trigger"><RiMailLine />Send Email<RiArrowDownSLine /></DropdownTrigger>
             <DropdownPopover aria-label="Send email actions" placement="bottom end" className="w-[240px] ld-action-menu" dialogClassName="text-body-medium">
@@ -494,13 +469,12 @@ export function EnquiryDetail({
         </div>
       </div>
 
-      {pipelineVisible && enquiry.salesPipeline && !enquiry.disqualified ? <LeadStageTracker stage={enquiry.stage || leadStages[0]} stageNames={pipelineStages} onChange={onPipelineStageChange ?? setPendingStage} /> : null}
+      {enquiry.salesPipeline && !enquiry.disqualified ? <LeadStageTracker stage={enquiry.stage || leadStages[0]} stageNames={pipelineStages} onChange={onPipelineStageChange ?? setPendingStage} /> : null}
 
       <div
-        className={`ld-detail-layout${tab === "Activity History" ? " is-activity-history" : ""}${pipelineVisible ? " is-pipeline-visible" : ""}`}
-        style={pipelineVisible && tab === "Activity History" && activityProfileHeight !== null ? { height: activityProfileHeight } : undefined}
+        className={`ld-detail-layout${tab === "Activity History" ? " is-activity-history" : ""}`}
       >
-        <aside ref={activityProfileRef} className="ld-profile-column">
+        <aside className="ld-profile-column">
           <section className="ld-hero">
             <div className="ld-profile-heading">
               <MeetingProfileIcon size="lg" name={enquiry.name} className="ld-profile-3d" />
@@ -533,9 +507,6 @@ export function EnquiryDetail({
           <section className="ld-card ld-properties-card ld-owner-social-card">
             <h3><RiGlobalLine />Social Profiles</h3>
             <SocialProfileList enquiry={enquiry} />
-            <div className="ld-properties ld-social-heard-about">
-              <Field label="How they heard about us" editing={false} value={enquiry.heardAbout || "—"} />
-            </div>
           </section>
 
         </aside>
